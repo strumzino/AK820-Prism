@@ -218,10 +218,7 @@ footer,
 .brand {
   font: 700 25px Grotesk;
   letter-spacing: -1.2px;
-  gap: 9px;
-}
-.brand > svg {
-  width: 31px;
+  gap: 5px;
 }
 .head > div:last-child {
   justify-content: flex-end;
