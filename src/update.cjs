@@ -63,7 +63,9 @@ async function download(update, file) {
 
 async function install(update) {
   // Stage on the same volume so replacements and rollbacks can use file moves.
-  const stage = await fs.mkdtemp(path.join(path.dirname(process.execPath), '.prism-update-'));
+  // Windows can launch Prism through an 8.3 alias such as RUNNER~1.
+  const exe = await fs.realpath(process.execPath);
+  const stage = await fs.mkdtemp(path.join(path.dirname(exe), '.prism-update-'));
   try {
     await download(update, path.join(stage, 'Prism.zip'));
     // Run the bundled helper verbatim from a writable location outside ASAR.

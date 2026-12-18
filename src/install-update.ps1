@@ -1,10 +1,10 @@
 # Windows PowerShell 5.1. The parent has verified the GitHub asset's size and SHA-256.
 $ErrorActionPreference = 'Stop'
-$stage = [Environment]::CurrentDirectory
+$stage = $PSScriptRoot
 $root = [IO.Path]::GetDirectoryName($stage)
 $parent = Get-Process -Id ([int]$env:PRISM_PID)
 $exe = Join-Path $root 'Prism.exe'
-if ($parent.Path -ne $exe -or (Split-Path $stage -Leaf) -notlike '.prism-update-*') {
+if ([IO.Path]::GetFullPath($parent.Path) -ne $exe -or (Split-Path $stage -Leaf) -notlike '.prism-update-*') {
     throw 'Unexpected application location.'
 }
 $new = Join-Path $stage 'new'
