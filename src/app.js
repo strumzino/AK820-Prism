@@ -168,9 +168,11 @@ function storeLocal(mark = true) {
     localStorage.setItem('prism1', JSON.stringify({ profiles, current, s, dirty }));
   } catch {
     notify('Local storage unavailable. Export your profile before quitting.', true);
+    return false;
   }
   const name = $('profileName');
   if (name) name.textContent = profiles[current].name + (dirty ? ' *' : '');
+  return true;
 }
 function notify(text, error = false) {
   const el = $('message');
@@ -230,7 +232,14 @@ function inputBox(title, initial = '', max = 40) {
   $('prompt').select();
   return promise;
 }
+function lightweight() {
+  return appInfo?.background && loadJSON('lightweight') !== false;
+}
+function canTransfer() {
+  return !!(lightweight() && live && board && !board.aa && !board.wireless && s.effect !== 'Audio');
+}
 function connection() {
+  window.prism?.keepLive?.(canTransfer());
   $('status').className = 'badge' + (board ? ' on' : '');
   $('status').textContent = board
     ? board.title + (board.battery > 0 && board.battery <= 100 ? ' · ' + board.battery + '%' : '')
@@ -308,6 +317,7 @@ const saveOnStart = () => loadJSON('saveOnStart') !== false;
 function liveHint() {
   if (board && !board.supportsLive) return 'This receiver supports saved lighting. Switch to USB for live effects.';
   const mic = s.effect === 'Audio' ? 'Audio uses the default microphone. ' : '';
+  if (canTransfer()) return 'Close or minimise to keep Live running. Use Quit Prism in the tray to stop.';
   if (live)
     return mic + (live.fallback
       ? 'Saved ' + builtins[live.fallback.builtin] + ' for when Prism stops. Restart Live to save changes.'
@@ -795,7 +805,10 @@ function settingsPanel() {
           ? field('Start in tray at sign-in', check('startup', autostart)) +
               field('Resume last live effect', check('resume', !!loadJSON('resume'))) +
               '<p>To enable resume, connect and start a live effect first. Prism can restore it on this keyboard when the app starts or the cable is reconnected. Audio always needs a manual start.</p>' +
-              '<small>Minimise to the tray to keep streaming. Closing the window quits Prism.</small>' +
+              (appInfo?.background ? field('Lightweight tray', check('lightweight', lightweight())) : '') +
+              (lightweight()
+                ? '<small>Close or minimise to keep USB FF13 Live effects running in a small tray app. Choose Quit Prism to stop. For Audio and other devices, minimise to keep streaming.</small>'
+                : '<small>Minimise to the tray to keep streaming. Closing the window quits Prism.</small>') +
               (appInfo?.updatesEnabled
                 ? availableUpdate
                   ? btn('installUpdate', 'Update to ' + esc(availableUpdate), 'download', 'primary')
@@ -997,7 +1010,7 @@ function active() {
   return true;
 }
 const supportedDevice = (d) => d.vendorId === 0xc45 && deviceIDs.includes(d.productId);
-async function connect(auto = false) {
+async function connect(auto = false, trayState = null) {
   if (busy || board) return;
   clearTimeout(reconnectTimer);
   await exclusive(async () => {
@@ -1027,7 +1040,19 @@ async function connect(auto = false) {
     }
     board = candidate;
     if (art && frames.length !== Math.min(board.limit, art.count)) await loadArt(art.file);
-    if (resumeAllowed) {
+    if (trayState?.active) {
+      need(resumeAllowed && board.pid === trayState.pid && !board.aa && !board.wireless,
+        'The keyboard used by the tray app is no longer connected.');
+      const light = getLight(trayState.light);
+      validProfile({ name: 'Live', data: { ...fresh(), ...light } });
+      need(light.mode === 'live' && light.effect !== 'Audio', 'Cannot restore this effect.');
+      s = { ...s, ...light };
+      board.indexedLive = trayState.indexed;
+      clock = trayState.clock + (trayState.playing ? Math.max(0, Date.now() - trayState.timestamp) / 1000 : 0);
+      await startLive(null, trayState.playing);
+    } else if (trayState?.failed) {
+      notify('Background lighting stopped after missed frames. Check the cable and start Live again.', true);
+    } else if (resumeAllowed) {
       const saved = loadJSON('resume');
       if (saved?.pid === board.pid && board.desc === saved.desc &&
           board.supportsLive && saved.data.effect !== 'Audio') {
@@ -1056,7 +1081,7 @@ async function clearResume() {
   localStorage.removeItem('resume');
   if (window.prism) await window.prism.resume(0);
 }
-async function stopLive(clear = false) {
+async function stopLive(clear = false, transferring = false) {
   const previous = loopTask;
   live = null;
   if (audio) {
@@ -1067,14 +1092,14 @@ async function stopLive(clear = false) {
   }
   if (previous) {
     await previous;
-    if (board && !board.aa && !board.wireless) await pause(180);
+    if (!transferring && board && !board.aa && !board.wireless) await pause(180);
   }
   loopTask = null;
   if (previous && !busy) window.prism?.deviceActive?.(false).catch(warn);
   if (clear && loadJSON('resume')) await clearResume();
   connection();
 }
-async function startLive(fallback = null) {
+async function startLive(fallback = null, animate = true) {
   if (!active() || live) return;
   const b = board;
   need(b.supportsLive, 'Connect by USB to use live effects on this keyboard.');
@@ -1108,7 +1133,7 @@ async function startLive(fallback = null) {
   const token = { fallback };
   b.beginLive();
   live = token;
-  playing = true;
+  playing = animate;
   prev = performance.now();
   loopTask = (async () => {
     try {
@@ -1643,6 +1668,11 @@ document.addEventListener('input', (e) => {
 });
 async function inputChange(el) {
   const id = el.id;
+  if (id === 'lightweight') {
+    localStorage.setItem(id, JSON.stringify(el.checked));
+    render();
+    return;
+  }
   if (id === 'saveOnStart') {
     localStorage.setItem(id, JSON.stringify(el.checked));
     foot(liveHint());
@@ -1806,13 +1836,44 @@ $('keys').addEventListener('pointercancel', () => (painting = false));
 navigator.hid?.addEventListener('connect', (e) => {
   if (!board) scheduleDetection(e.device);
 });
+// A hidden editor can exit only when its draft is safe and the native tray
+// has confirmed the first frame. Never interrupt a write or a microphone.
+async function toBackground() {
+  await startupReady;
+  if (windowVisible || !lightweight() || busy || dialog.open || artBusy || (art && !artStored) ||
+      recording || (live && !canTransfer()) || (!live && loadJSON('resume')) || !storeLocal(false)) return;
+  await exclusive(async () => {
+    const b = board, streaming = !!live;
+    const state = { tab };
+    try {
+      if (streaming) {
+        await stopLive(false, true);
+        need(board === b, 'Keyboard disconnected.');
+        await b.control.close();
+        Object.assign(state, {
+          pid: b.pid, light: getLight(s), indexed: !!b.indexedLive, playing,
+          clock: now(), timestamp: Date.now(), resume: loadJSON('resume')?.pid === b.pid,
+        });
+      }
+      await window.prism.background(state);
+    } catch (error) {
+      if (streaming && board === b) {
+        await b.open();
+        await startLive(null, playing);
+      }
+      throw error;
+    }
+  });
+}
 render();
-(async () => {
+const startupReady = (async () => {
   if (window.prism) {
     appInfo = await window.prism.appInfo?.();
+    if (Object.hasOwn(pages, appInfo?.trayState?.tab)) tab = appInfo.trayState.tab;
     if (appInfo?.updatesEnabled) checkUpdates();
     autostart = await window.prism.startup();
-    if (tab === 'Settings') render();
+    render();
   }
-  if (navigator.hid && window.prism?.detectedDevice) await connect(true);
+  if (navigator.hid && window.prism?.detectedDevice) await connect(true, appInfo?.trayState);
 })().catch(warn);
+window.prism?.onBackground?.(() => toBackground().catch(warn));

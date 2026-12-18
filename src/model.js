@@ -326,3 +326,7 @@ function ledFrame(frame, vibrance) {
   }
   return corrected;
 }
+
+// The Windows tray companion takes its key geometry from this same layout.
+if (typeof module !== 'undefined')
+  module.exports = { keys, effects, liveRate, validColour, rgb, fresh, colours, ledFrame };

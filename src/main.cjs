@@ -4,6 +4,7 @@ const path = require('node:path'),
 const { pathToFileURL } = require('node:url');
 const updater = require('./update.cjs');
 const liveWait = require('./live-timer.cjs');
+const { Companion } = require('./companion.cjs');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const ids = [0x8009, 0x800a, 0x880d, 0xfdfd, 0xfefe];
 const recognised = (d) => d.vendorId === 0xc45 && ids.includes(d.productId);
@@ -41,6 +42,11 @@ async function start() {
   );
   const icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
   const windows = process.platform === 'win32';
+  const simulate = !app.isPackaged && process.argv.includes('--test-service');
+  const companion = windows && process.arch === 'x64' && (app.isPackaged || simulate)
+    ? new Companion(app.getPath('userData'), simulate) : null;
+  let returned, transferring = false, keepLive = false, quitting = false, transferTimer;
+  app.on('before-quit', () => { quitting = true; });
   if (windows) app.setAppUserModelId('Prism.AK820.Controller');
   win = new BrowserWindow({
     title: 'Prism · AK820 Pro',
@@ -113,7 +119,7 @@ async function start() {
   // has run. Keep serials in the main process and check them before live resume.
   const detected = new Map();
   ses.setDevicePermissionHandler(({ deviceType, device, origin }) => {
-    if (deviceType !== 'hid' || !origin?.startsWith('file:') || !local(win?.webContents) ||
+    if (simulate || deviceType !== 'hid' || !origin?.startsWith('file:') || !local(win?.webContents) ||
         !recognised(device)) return false;
     const pid = device.productId;
     const serial = device.serialNumber || '';
@@ -125,7 +131,12 @@ async function start() {
     checkSender(e);
     if (!pid) return detected.clear();
     if (detected.get(pid) === null) throw Error('Multiple devices detected. Click Connect to choose one.');
-    lastChoice = detected.get(pid);
+    lastChoice = simulate ? { pid, serial: '' } : detected.get(pid);
+    if (returned?.state.active) {
+      const expected = returned.device;
+      returned = null;
+      return !!lastChoice && expected.pid === pid && expected.serial === lastChoice.serial;
+    }
     return !!lastChoice && authorised?.pid === pid &&
       (!authorised.serial || lastChoice.serial === authorised.serial);
   });
@@ -187,7 +198,38 @@ async function start() {
     installing = false;
   ipcMain.handle('app-info', (e) => {
     checkSender(e);
-    return { version: app.getVersion(), updatesEnabled };
+    try {
+      returned = companion?.takeBack();
+    } catch (error) {
+      dialog.showErrorBox('Prism lighting', error.message);
+      app.exit(1);
+      return;
+    }
+    return { version: app.getVersion(), updatesEnabled, background: !!companion, trayState: returned?.state };
+  });
+  ipcMain.on('keep-live', (e, enabled) => {
+    checkSender(e);
+    keepLive = enabled === true;
+  });
+  ipcMain.handle('background', async (e, state) => {
+    checkSender(e);
+    if (!companion || win.isVisible() || installing || transferring || quitting)
+      throw Error('Prism is staying open.');
+    transferring = true;
+    try {
+      const device = state.light ? lastChoice : null;
+      const reconnect = device && state.resume && authorised?.pid === device.pid &&
+        authorised.serial === device.serial;
+      await companion.launch(state, device, reconnect);
+      if (win.isVisible() || installing || quitting) {
+        companion.takeBack();
+        throw Error('Prism is staying open.');
+      }
+      ses.flushStorageData();
+      win.destroy();
+    } finally {
+      transferring = false;
+    }
   });
   ipcMain.handle('check-updates', async (e) => {
     checkSender(e);
@@ -214,22 +256,42 @@ async function start() {
       Menu.buildFromTemplate([
         { label: 'Open Prism', click: restore },
         { type: 'separator' },
-        { label: 'Quit Prism', click: () => win.close() },
+        { label: 'Quit Prism', click: () => {
+          if (transferring) return;
+          keepLive = false;
+          win.close();
+        } },
       ]),
     );
     tray.on('click', restore);
     win.on('minimize', () => {
       if (tray) win.hide();
     });
+    if (companion) {
+      win.on('close', (event) => {
+        if (!keepLive || quitting || installing) return;
+        event.preventDefault();
+        win.hide();
+      });
+      win.on('hide', () => {
+        clearTimeout(transferTimer);
+        transferTimer = setTimeout(() => {
+          if (win && !win.isVisible() && !transferring) win.webContents.send('to-background');
+        }, 300);
+      });
+      win.on('show', () => clearTimeout(transferTimer));
+    }
   }
   win.webContents.on('will-prevent-unload', () => {
     if (win && !win.isVisible()) restore();
   });
   win.on('closed', () => {
+    clearTimeout(transferTimer);
     tray?.destroy();
     tray = null;
     win = null;
   });
   await win.loadFile(path.join(__dirname, 'index.html'));
   if (!tray || !process.argv.includes('--tray')) win.show();
+  else if (companion) win.webContents.send('to-background');
 }
