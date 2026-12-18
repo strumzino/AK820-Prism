@@ -1,0 +1,62 @@
+name: Build Prism for Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version as the latest GitHub release (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node --test update_test.cjs
+      - name: Build the portable x64 ZIP
+        id: package
+        shell: pwsh
+        run: |
+          ./build.ps1
+          $version = (Get-Content src/package.json -Raw | ConvertFrom-Json).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Test the packaged update and restart
+        run: node windows_update_test.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: Prism.zip
+          archive: false
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Prism.zip
+          skip-decompress: true
+      - name: Publish a new stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          unzip -tq Prism.zip
+          gh release create "$VERSION" Prism.zip --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Prism $VERSION" --generate-notes --latest

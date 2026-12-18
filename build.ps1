@@ -1,0 +1,27 @@
+# Run from a clean checkout with PowerShell 7 and the root build dependencies.
+param([string]$ElectronZip)
+$ErrorActionPreference = 'Stop'
+$package = Get-Content -LiteralPath src/package.json -Raw | ConvertFrom-Json
+$electron = $package.devDependencies.electron
+$expected = '79952d052efe63056a11e868b1261585222a2bad42591d92ee90e7c0e10d1178'
+if ((Test-Path win) -or (Test-Path Prism.zip) -or (Test-Path src/node_modules)) {
+    throw 'Build from a clean checkout without win, Prism.zip or src/node_modules.'
+}
+if (!$ElectronZip) {
+    $ElectronZip = Join-Path ([IO.Path]::GetTempPath()) "electron-v$electron-win32-x64.zip"
+    $url = "https://github.com/electron/electron/releases/download/v$electron/electron-v$electron-win32-x64.zip"
+    Invoke-WebRequest -Uri $url -OutFile $ElectronZip
+}
+if ((Get-FileHash -LiteralPath $ElectronZip -Algorithm SHA256).Hash -ne $expected) {
+    throw 'Unexpected Electron archive checksum.'
+}
+$win = Join-Path $PWD 'win'
+[IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ElectronZip).Path, $win)
+node stamp.mjs
+if ($LASTEXITCODE) { throw 'Could not stamp Prism.exe.' }
+node node_modules/@electron/asar/bin/asar.mjs pack src win/resources/app.asar
+if ($LASTEXITCODE) { throw 'Could not package app.asar.' }
+Remove-Item -LiteralPath win/electron.exe,win/resources/default_app.asar
+Copy-Item -LiteralPath 'START HERE.txt','src/THIRD-PARTY.txt' -Destination $win
+[IO.Compression.ZipFile]::CreateFromDirectory($win, (Join-Path $PWD 'Prism.zip'))
+Get-FileHash -LiteralPath Prism.zip -Algorithm SHA256
