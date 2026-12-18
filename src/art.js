@@ -169,11 +169,11 @@ async function loadArt(file, restore = false) {
         notify('Storage unavailable. This artwork is only available until you quit.', true);
       }
     }
-    showArt();
   } catch (e) {
     notify('Could not load artwork. ' + e.message, true);
   } finally {
     artBusy = false;
     if (tab === 'Display') render();
+    else refreshPreview();
   }
 }

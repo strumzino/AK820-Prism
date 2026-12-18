@@ -328,6 +328,8 @@ class Board {
   beginLive() {
     this.misses = 0;
     this.commitMisses = 0;
+    this.slowLive = false;
+    this.stableFrames = 0;
     this.liveCount = 0;
     this.liveDrops = 0;
     this.lastReply = '';
@@ -373,7 +375,12 @@ class Board {
         await pause(slow ? 5 : 2);
       }
       if (await this.liveControl(2, waitMs)) {
-        if (this.misses >= 2) this.slowLive = true;
+        // A burst of missed replies should not slow every subsequent frame.
+        // Keep the fallback layout, but retry normal pacing after a clean run.
+        if (this.misses) {
+          if (this.misses >= 2) this.slowLive = true;
+          this.stableFrames = 0;
+        } else if (this.slowLive && ++this.stableFrames >= 30) this.slowLive = false;
         this.misses = this.commitMisses = 0;
         this.liveCount++;
         return true;

@@ -45,6 +45,7 @@ async function start() {
     minHeight: 680,
     backgroundColor: '#0e0f14',
     show: false,
+    paintWhenInitiallyHidden: false,
     icon,
     autoHideMenuBar: true,
     webPreferences: {
@@ -52,7 +53,6 @@ async function start() {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
-      backgroundThrottling: false,
       webSecurity: true,
       webviewTag: false,
       spellcheck: false,
@@ -65,6 +65,16 @@ async function start() {
   const checkSender = (e) => {
     if (!local(e.sender) || e.senderFrame !== win.webContents.mainFrame) throw Error('Unexpected window');
   };
+  // HID transfers need millisecond timers even in the tray. While unthrottled,
+  // Chromium reports the page as visible, so send the native window state too.
+  ipcMain.handle('device-active', (e, active) => {
+    checkSender(e);
+    e.sender.setBackgroundThrottling(active !== true);
+  });
+  const sendVisibility = () =>
+    win.webContents.send('window-visible', win.isVisible() && !win.isMinimized());
+  win.webContents.on('did-finish-load', sendVisibility);
+  for (const event of ['show', 'hide', 'minimize', 'restore']) win.on(event, sendVisibility);
   const matches = (d, r) =>
     r && recognised(d) && d.productId === r.pid && (!r.serial || d.serialNumber === r.serial);
   ses.setPermissionCheckHandler((wc, permission, origin, details) => {

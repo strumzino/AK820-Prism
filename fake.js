@@ -2,7 +2,7 @@
 window.writes = [];
 window.refuse = 0;
 window.devices = [];
-window.prism = { startup: async (v) => !!v, resume: async (v) => v };
+window.prism ??= { startup: async (v) => !!v, resume: async (v) => v };
 class FakeDevice extends EventTarget {
   constructor(pid, page, n, feature = false) {
     super();

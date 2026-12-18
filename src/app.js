@@ -533,7 +533,6 @@ function displayPanel() {
       ? 'Screen upload unavailable on this interface. Use a direct USB data cable.'
       : 'Clock sync can switch the screen away from your GIF. It never runs automatically.',
   );
-  showArt();
 }
 const mods = ['Ctrl', 'Shift', 'Alt', 'Win'];
 function modName(bits) {
@@ -692,6 +691,7 @@ function macroPanel() {
   foot('Apply a layer with a macro assigned over USB to replace the keyboard’s macro bank.');
 }
 function liveStats() {
+  if (!previewVisible()) return;
   const el = $('liveStats');
   if (el && board)
     el.textContent = board.lastReply
@@ -829,8 +829,7 @@ function render() {
   })[tab]();
   updateKeyboard();
   liveStats();
-  draw();
-  showArt();
+  refreshPreview();
 }
 function draw() {
   if ($('stage').hidden) return;
@@ -849,14 +848,54 @@ function now() {
   prev = next;
   return clock;
 }
-function animate() {
-  if (!document.hidden) {
-    if (!live) now();
-    if (playing && tab === 'Lighting' && s.mode !== 'paint') draw();
-    showArt();
-  }
-  setTimeout(animate, document.hidden ? 300 : 45);
+let windowVisible = !window.prism?.onVisibility,
+  previewRequest,
+  artworkRequested = false;
+function previewVisible() {
+  return windowVisible && !document.hidden;
 }
+function refreshPreview() {
+  cancelAnimationFrame(previewRequest);
+  previewRequest = undefined;
+  if (!previewVisible()) return;
+  if (!artworkRequested) {
+    artworkRequested = true;
+    loadArt(null, true);
+  }
+  if (!live) prev = performance.now();
+  draw();
+  showArt();
+  const lights =
+    tab === 'Lighting' && playing && s.mode !== 'paint' &&
+    !(s.mode === 'builtin' && s.builtin <= 1);
+  const artwork = frames.length > 1 && (!$('stage').hidden || tab === 'Display');
+  if (!lights && !artwork) return;
+
+  // Sample animation time independently of USB acknowledgements. Limit the
+  // cost of repainting all 81 keys to about 30 fps, synced to the display.
+  let last = 0;
+  function animate(time) {
+    if (!previewVisible()) return;
+    previewRequest = requestAnimationFrame(animate);
+    if (time - last < 32) return;
+    last = time;
+    if (lights) {
+      now();
+      draw();
+    }
+    if (artwork) showArt();
+  }
+  previewRequest = requestAnimationFrame(animate);
+}
+function visibilityChanged() {
+  refreshPreview();
+  liveStats();
+}
+document.addEventListener('visibilitychange', visibilityChanged);
+window.prism?.onVisibility?.((visible) => {
+  windowVisible = visible;
+  visibilityChanged();
+});
 function warn(e) {
   notify(e?.message || String(e), true);
 }
@@ -874,12 +913,14 @@ async function exclusive(job, label = '') {
     dialog.showModal();
   }
   try {
+    await window.prism?.deviceActive?.(true);
     await job();
   } catch (e) {
     warn(e);
   } finally {
     if (label) dialog.close();
     busy = false;
+    if (!live) window.prism?.deviceActive?.(false).catch(warn);
     document.querySelector('main').inert = false;
     document.querySelector('header').inert = false;
     render();
@@ -957,8 +998,9 @@ async function stopLive(clear = false) {
     await previous;
     if (board && !board.aa && !board.wireless) await pause(180);
   }
-  if (clear && loadJSON('resume')) await clearResume();
   loopTask = null;
+  if (previous && !busy) window.prism?.deviceActive?.(false).catch(warn);
+  if (clear && loadJSON('resume')) await clearResume();
   connection();
 }
 async function startLive() {
@@ -1260,6 +1302,7 @@ async function action(id) {
       const frame = colours(s, clock, bands);
       const was = playing;
       playing = false;
+      refreshPreview();
       const yes = board
         ? await ask(
             'Save this frame?',
@@ -1273,6 +1316,7 @@ async function action(id) {
           );
       playing = was;
       prev = performance.now();
+      refreshPreview();
       if (!yes) return;
       const capture = () => {
         s.paint = Object.fromEntries(keys.map((k) => [k.id, colourHex(frame[k.id])]));
@@ -1650,12 +1694,10 @@ navigator.hid?.addEventListener('connect', () => {
   }
 });
 render();
-animate();
 (async () => {
   if (window.prism) {
     autostart = await window.prism.startup();
     if (tab === 'Settings') render();
   }
-  await loadArt(null, true);
   if (loadJSON('resume') && window.prism) await connect(true);
 })().catch(warn);
