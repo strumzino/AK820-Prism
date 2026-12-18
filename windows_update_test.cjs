@@ -30,11 +30,23 @@ async function test() {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 90000, stdio: 'inherit',
   });
   assert.equal(child.status, 0, child.error?.message);
-  for (let i = 0; i < 120 && fs.readdirSync(folder).some((f) => f.startsWith('.prism-update-')); i++)
+  const staging = () => fs.readdirSync(folder).find((f) => f.startsWith('.prism-update-'));
+  for (let i = 0; i < 120 && staging(); i++) {
     await wait(250);
-  assert.deepEqual(fs.readFileSync(notice), fs.readFileSync('START HERE.txt'));
+    const stage = staging();
+    if (!stage) break;
+    const log = path.join(folder, stage, 'update.log');
+    if (fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('Rolling back.')) break;
+  }
+  const remaining = staging();
+  if (remaining) {
+    const log = path.join(folder, remaining, 'update.log');
+    console.log('Update staging contents', fs.readdirSync(path.dirname(log)));
+    if (fs.existsSync(log)) console.log(fs.readFileSync(log, 'utf8'));
+    throw Error('Windows did not finish applying the update.');
+  }
+  assert(fs.readFileSync(notice).equals(fs.readFileSync('START HERE.txt')));
   assert.equal(fs.readFileSync(extra, 'utf8'), 'keep');
-  assert(!fs.readdirSync(folder).some((f) => f.startsWith('.prism-update-')));
   console.log('PASS verified ZIP, in-place update, restart and unrelated file preservation');
 }
 test().catch((error) => { console.error(error); process.exitCode = 1; });

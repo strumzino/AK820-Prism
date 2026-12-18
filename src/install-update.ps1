@@ -33,8 +33,19 @@ foreach ($name in $files) {
         throw ('Unexpected package path: ' + $name)
     }
 }
+$log = Join-Path $stage 'update.log'
+function Write-UpdateLog([string]$Message) {
+    [IO.File]::AppendAllText($log, $Message + [Environment]::NewLine)
+}
+trap {
+    Write-UpdateLog $_.Exception.Message
+    break
+}
+Write-UpdateLog 'Waiting for Prism to close.'
 Write-Output 'READY'
-if (!$parent.WaitForExit(60000)) { exit 1 }
+if (!$parent.WaitForExit(60000)) { throw 'Prism did not exit within 60 seconds.' }
+$parent.Dispose()
+Write-UpdateLog 'Replacing application files.'
 Set-Location -LiteralPath $root
 [Environment]::CurrentDirectory = $root
 $placed = [Collections.Generic.Stack[string]]::new()
@@ -52,14 +63,17 @@ try {
         [IO.File]::Move((Join-Path $new $name), $dest)
         $placed.Push($name)
     }
+    Write-UpdateLog 'Restarting Prism.'
     Start-Process -FilePath $exe -WorkingDirectory $root
 } catch {
+    Write-UpdateLog ('Rolling back. ' + $_.Exception.Message)
     Add-Type -AssemblyName System.Windows.Forms
     try {
         foreach ($name in $placed) { [IO.File]::Delete((Join-Path $root $name)) }
         foreach ($name in $saved) { [IO.File]::Move((Join-Path $backup $name), (Join-Path $root $name)) }
         Start-Process -FilePath $exe -WorkingDirectory $root
     } catch {
+        Write-UpdateLog ('Recovery failed. ' + $_.Exception.Message)
         [void][Windows.Forms.MessageBox]::Show(('Update failed. Recovery files are in ' + $stage), 'Prism')
         exit 1
     }
