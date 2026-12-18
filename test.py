@@ -38,10 +38,13 @@ def test(p):
  click('add');click('left');click('remove');click('dir:1')
  click('start');p.wait_for_timeout(300);click('stop')
  rows=ev('writes')
+ assert commands()[:2]==[24,19] and commands()[3:5]==[2,240]
+ assert rows[2][2]==16 and rows[2][10:14]==[1,4,2,1],rows[2]
+ rows=rows[5:]
  assert len(rows)>=10 and len(rows)%10==0,len(rows)
  for i in range(0,len(rows),10):
   assert rows[i][2:4]==[4,32] and rows[i+9][2:4]==[4,2] and rows[i][10]==8,rows[i]
- print('PASS live feature frames',len(rows)//10)
+ print('PASS one saved Flowing mode followed by volatile frames',len(rows)//10)
  reset();click('mode:builtin');p.select_option('#builtin','11');click('applyLight')
  assert commands()[:2]==[24,19] and commands()[3:]==[2,240],commands()
  assert ev('writes[2][2]===11')
@@ -72,7 +75,7 @@ def test(p):
  reset();click('upload');yes()
  assert ev('writes.length===25&&writes.every((v,i)=>v[2]===170&&v[3]===80&&v[4]===i&&v[6]===25&&v[8]===80&&v[9]===6)')
  reset();click('tab:Lighting');click('start');p.wait_for_timeout(250);click('stop')
- assert ev('writes.length>5 && writes.every(a=>a[3]===50)&&writes[5][8]===1')
+ assert ev('writes[0][3]===35 && writes[0][10]===16 && writes.length>6 && writes.slice(1).every(a=>a[3]===50)&&writes[6][8]===1')
  click('freeze');yes()
  assert ev('writes.at(-1)[3]===35')
  print('PASS AA USB streaming, screen and freeze')

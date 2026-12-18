@@ -1,8 +1,8 @@
 PRISM   /   AJAZZ AK820 PRO   /   WINDOWS 10 OR 11 x64
 
 Prism is independent, unsigned software. It targets stock firmware and the
-81-key ANSI keyboard with a square colour screen. It has been exercised with
-simulated HID devices. Physical hardware and Windows are still unverified.
+81-key ANSI keyboard with a square colour screen. Tests use simulated HID
+devices on Windows. Behaviour on your actual firmware may differ.
 
 GET STARTED
 
@@ -29,10 +29,17 @@ Per-key      Pick a brush and drag over keys. Save to keyboard writes the entire
 Live effects Choose Flow, click a colour dot, then click the colour square or
              type a hex value. Add, remove and reorder 2 to 8 colours. Use
              Start live. Minimise Prism to the tray to keep the animation going.
-             Closing Prism stops the stream. The keyboard normally returns to
-             its last saved lighting. Save frame stores a still version of your
-             pattern in the per-key slot. A live palette cannot be saved as a
-             moving onboard effect through the supported commands.
+             By default, Start live first replaces your saved lighting with
+             the built-in effect shown beside the checkbox. Untick it to keep
+             the previous setting. After Prism quits or is ended in Task Manager,
+             the keyboard should return to the saved effect on its own.
+
+The keyboard runs its own animation with five speed and brightness levels.
+It uses its rainbow for a multicolour palette, or one colour if all stops match.
+Only Prism can animate a custom palette or react to the microphone. Changes
+while streaming are temporary. Stop and start Live again to save a new match.
+Automatic resume never rewrites saved lighting. Save frame stores the exact
+pattern as a still image in the per-key slot.
 
 For automatic live motion, start your effect, open Settings and enable Resume
 last live effect. Also enable Start in tray at sign-in to run when Windows starts.

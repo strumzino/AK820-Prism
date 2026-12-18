@@ -18,6 +18,16 @@ with sync_playwright() as w:
   E("delete s.vibrance;storeLocal();")
   p.reload();wait('s.vibrance===100')
   wait('!!board && !busy')
+  assert E('effects.map(effect=>onboardEffect({...s,effect}).builtin)')==[16,17,12,15,4,7]
+  assert E('[0,1,2,3,4,5].map(dir=>{const b=lightPacket(onboardEffect({...s,dir}));return [b[0],b[11]]})')==[[16,0],[16,1],[10,3],[10,2],[18,0],[18,1]]
+  assert E('onboardEffect({...s,light:0}).builtin===0')
+  assert E('Array.from(lightPacket(onboardEffect({...s,palette:["#112233","#112233"],light:1,speed:100})).slice(0,11))')==[16,17,34,51,0,0,0,0,0,1,5]
+  E('refuse=19')
+  click('start')
+  assert E('!live && writes.length===2 && $("message").textContent.includes("rejected")')
+  E('refuse=0; writes=[]')
+  p.locator('#saveOnStart').uncheck()
+  print('PASS onboard mappings and save rejection prevents streaming',flush=True)
   E("""() => {
     const d=board.control;
     window.busyHeaders=1; window.busyCommits=1; window.richLog=[];
@@ -55,6 +65,7 @@ with sync_playwright() as w:
   assert E('richLog.length===70 && board.liveCount===0')
   print('PASS permanent commit failure is visible and bounded',flush=True)
   p.reload();wait('!!board && !busy')
+  assert not p.locator('#saveOnStart').is_checked()
   E('s.palette=["#8040FF","#8040FF"];s.light=100;render()')
   assert E("ledFrame(colours(s,0),100)[1].join()==='56,12,255'&&ledFrame(colours(s,0),0)[1].join()==='128,64,255'")
   click('start');wait('board.liveCount>1');click('stop')

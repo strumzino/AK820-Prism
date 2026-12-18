@@ -1,6 +1,7 @@
 // Protocol details and hardware references are listed in README.md.
 // The renderer has no raw report editor. Only named actions below can send data.
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const liveWait = (ms) => window.prism?.liveWait ? window.prism.liveWait(ms) : pause(ms);
 const usbIDs = [0x8009, 0x800a, 0x880d];
 const deviceIDs = [...usbIDs, 0xfdfd, 0xfefe];
 const b16 = (a, i) => a[i] + 256 * a[i + 1];
@@ -331,6 +332,7 @@ class Board {
     this.slowLive = false;
     this.stableFrames = 0;
     this.liveCount = 0;
+    this.liveFPS = null;
     this.liveDrops = 0;
     this.lastReply = '';
   }
@@ -341,7 +343,7 @@ class Board {
     await d.sendFeatureReport(0, header(op, op === 32 ? 8 : 0));
     let sawBusy = false;
     for (const delay of [waitMs, 6, 12, 18]) {
-      await pause(delay);
+      await liveWait(delay);
       const r = asBytes(await d.receiveFeatureReport(0));
       this.lastReply =
         (op === 32 ? 'start' : 'commit') +
@@ -362,17 +364,17 @@ class Board {
     if (this.misses === undefined) this.beginLive();
     const slow = this.misses > 0 || this.slowLive;
     const waitMs = slow ? 12 : 5;
-    await pause(waitMs);
+    await liveWait(waitMs);
     let ready = await this.liveControl(32, waitMs);
     if (!ready && this.lastReply.startsWith('start / 04 20 00 FF')) {
-      await pause(12);
+      await liveWait(12);
       ready = await this.liveControl(32, waitMs);
     }
     if (ready) {
       const map = liveMap(frame, false, this.indexedLive);
       for (let at = 0; at < 512; at += 64) {
         await this.control.sendFeatureReport(0, map.slice(at, at + 64));
-        await pause(slow ? 5 : 2);
+        await liveWait(slow ? 5 : 2);
       }
       if (await this.liveControl(2, waitMs)) {
         // A burst of missed replies should not slow every subsequent frame.

@@ -181,13 +181,30 @@ function mix(p, t) {
     b = p[(i + 1) % p.length];
   return a.map((x, j) => x + (b[j] - x) * (v - i));
 }
+// Only the firmware's own effects can keep moving without a host. Map Live
+// controls to its one-colour/rainbow choice and five hardware levels.
+function onboardEffect(s) {
+  const modes = {
+    Flow: [16, 10, 18][s.dir >> 1],
+    Pulse: 17, Orbit: 12, Ripple: 15, Sparkle: 4, Audio: 7,
+  };
+  return {
+    builtin: s.light ? modes[s.effect] : 0,
+    colour: s.palette[0],
+    rainbow: s.palette.some((colour) => colour !== s.palette[0]),
+    bLevel: Math.max(1, Math.round(s.light / 20)),
+    bSpeed: 1 + Math.round(4 * (s.speed - 1) / 99),
+    bDir: s.dir % 2,
+  };
+}
+const liveRate = (speed) => 0.025 + speed * 0.003;
 function colours(s, seconds, bands) {
   const builtin = s.mode === 'builtin',
     b = s.builtin;
   const p = (builtin ? (s.rainbow || [6, 8].includes(b) ? palettes.Spectrum : [s.colour]) : s.palette).map(
     rgb,
   );
-  const t = seconds * (builtin ? 0.045 * s.bSpeed : 0.025 + s.speed * 0.003),
+  const t = seconds * (builtin ? 0.045 * s.bSpeed : liveRate(s.speed)),
     w = 100 / s.spread;
   const out = {};
   for (const k of keys) {

@@ -12,6 +12,8 @@ With Node 24 and npm installed, change to the src directory, run `npm install`
 then `npm start`. Electron is pinned to 45.8.1. Development mode uses the
 desktop shell. Only enable sign-in startup from a packaged Windows build.
 The fonts, icon paths and license notices are already included.
+For high-resolution Live timing on Windows x64, also run `npm ci --ignore-scripts`
+in the repository root to install the pinned Koffi module.
 
 ## Build the portable Windows package
 
@@ -27,6 +29,7 @@ tested ZIP. A build alone does not make an update available.
 
 For a local build, use Node 24 and PowerShell 7 in a clean checkout. Run
 `npm ci --ignore-scripts` at the repository root, then `pwsh -File ./build.ps1`.
+When cross-building, use `npm ci --ignore-scripts --os=win32 --cpu=x64`.
 The script checks the official Windows x64 Electron download against a pinned
 SHA-256, applies the version and icon, and packages the app and notices in
 `Prism.zip`. Update the checksum in `build.ps1` when changing Electron.
@@ -54,7 +57,9 @@ sizes, pacing order and rejection behaviour. It cannot establish what an
 actual keyboard will save or display.
 
 Run `electron tray_test.cjs` with Electron 45.8.1 to exercise the native
-window lifecycle against the simulator. Run `node --test update_test.cjs`
+window lifecycle against the simulator. It delays hidden browser timers,
+measures frame commits across minimize and restore, and checks idle traffic.
+Run `node --test update_test.cjs`
 for release selection and download verification. The Windows workflow also
 runs `node windows_update_test.cjs` against a temporary copy of the build.
 
@@ -64,6 +69,8 @@ runs `node windows_update_test.cjs` against a temporary copy of the build.
 - hid.js selects a transport using both ID and descriptors. It has separate lighting, keymap, system, clock and screen operations. The FF13 legacy path uses 64-byte feature reports. The AA protocol uses acknowledged output reports. Legacy FDFD uses checksummed 32-byte reports. PID 8009 or 800A can occur in either USB family. A matching 880D web layout is also allowed. Some protocol variants and ISO keys remain outside the supported layout.
 - art.js stores the last imported original in IndexedDB and uses WebCodecs and Canvas for frame decoding, resizing and RGB565 conversion. No startup display or clock operations are scheduled. Legacy screen writes target slot 1 on the 4096-byte data endpoint only. A 4104-byte endpoint uses AA 50 framing with 55 41 acknowledgements.
 - app.js owns the draft, profiles, input handling and exclusive device actions. Its live loop waits for one frame before starting the next. It never streams through persistent per-key writes.
+- Manual Start live can first save a matching built-in mode. Flow maps to Flowing, Scrolling or Tilt by direction. Pulse, Orbit, Ripple, Sparkle and Audio map to Pulsating, Rotating, Ripples, Glittering and Breathing. Brightness zero saves Off. Automatic resumes skip the save.
+- live-timer.cjs uses one-shot Windows high-resolution timers for Live packet spacing and falls back to main-process timers if unavailable. USB targets 20 FPS subject to device acknowledgements. The FF13 connection panel shows confirmed frames per second and missed frames.
 - main.cjs and preload.cjs implement the desktop window, filtered HID access, optional audio input, tray, startup settings and opt-in live resume. The renderer has no Node integration. The build contains no firmware updater.
 - Prism detects one supported USB keyboard or 2.4 GHz receiver at startup and on device changes. It checks report layouts before opening interfaces. Receivers can require a wake and battery query. AA boards require an identity read. Detection never saves settings. Only previously authorised live effects can resume automatically.
 

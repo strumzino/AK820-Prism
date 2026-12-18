@@ -7,7 +7,9 @@ with sync_playwright() as w:
   p.wait_for_timeout(130)
  try:
   assert p.evaluate('!!board && writes.length===0')
-  click('start');click('tab:Settings')
+  click('start')
+  p.locator('[data-do="stop"]').first.wait_for()
+  click('tab:Settings')
   p.locator('#resume').check()
   assert p.evaluate('!!loadJSON("resume").pid')
   p.reload();p.wait_for_timeout(800)

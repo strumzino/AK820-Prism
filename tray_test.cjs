@@ -6,7 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'prism-test-')));
-require('./src/main.cjs');
+const source = process.argv.includes('--packed') ? './win/resources/prism.asar' : './src';
+require(source + '/main.cjs');
 
 app.whenReady().then(async () => {
   const [win] = BrowserWindow.getAllWindows();
@@ -20,6 +21,10 @@ app.whenReady().then(async () => {
     throw Error(condition);
   }
   await new Promise((resolve) => wc.once('did-finish-load', resolve));
+  if (process.platform === 'win32' && process.argv.includes('--packed')) {
+    assert.equal(await require(source + '/live-timer.cjs')(2), true, 'Native Windows timer unavailable');
+    console.log('PASS packaged high-resolution Windows timer');
+  }
   await until('previewVisible() && !artBusy && !busy');
   await run(fs.readFileSync(path.join(__dirname, 'fake.js'), 'utf8'));
   await run(`
@@ -35,6 +40,11 @@ app.whenReady().then(async () => {
   // calls during a sample, which might themselves wake a background page.
   await run(`
     const commits = [];
+    // Model timer coalescing on a minimized Windows desktop, even if the CI
+    // host normally grants high-resolution browser timers.
+    const browserTimeout = window.setTimeout.bind(window);
+    window.setTimeout = (fn, ms, ...args) =>
+      browserTimeout(fn, previewVisible() ? ms : Math.max(16, ms), ...args);
     const send = board.control.sendFeatureReport.bind(board.control);
     board.control.sendFeatureReport = async (id, data) => {
       await send(id, data);
@@ -80,7 +90,9 @@ app.whenReady().then(async () => {
   win.minimize();
   await until('!previewVisible() && !previewRequest');
   const hidden = await run('[draws, artDraws]');
-  await sample('Minimized', 15000);
+  const tray = await sample('Minimized', 15000);
+  assert(tray.fps >= 15 && tray.p95 < 95, 'USB cadence degraded while minimized');
+  assert(await run('Number(board.liveFPS) > 0 && !board.liveDrops'));
   assert.deepEqual(await run('[draws, artDraws]'), hidden);
   assert(!wc.getBackgroundThrottling());
   win.show();

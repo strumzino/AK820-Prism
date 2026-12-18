@@ -304,6 +304,19 @@ function vibranceSlider() {
     '</div>'
   );
 }
+const saveOnStart = () => loadJSON('saveOnStart') !== false;
+function liveHint() {
+  if (board && !board.supportsLive) return 'This receiver supports saved lighting. Switch to USB for live effects.';
+  const mic = s.effect === 'Audio' ? 'Audio uses the default microphone. ' : '';
+  if (live)
+    return mic + (live.fallback
+      ? 'Saved ' + builtins[live.fallback.builtin] + ' for when Prism stops. Restart Live to save changes.'
+      : 'Streaming while Prism runs. Your saved keyboard lighting is unchanged.');
+  if (!saveOnStart()) return mic + 'Start live leaves the keyboard’s saved lighting unchanged.';
+  const mode = onboardEffect(s);
+  return mic + 'Start live replaces saved lighting with ' + builtins[mode.builtin] +
+    (mode.builtin && mode.rainbow ? ' in the keyboard’s rainbow colours.' : '.');
+}
 function lighting() {
   const on = s.mode === 'live',
     paint = s.mode === 'paint';
@@ -316,7 +329,11 @@ function lighting() {
     left +
     group(
       on
-        ? btn('freeze', 'Save frame', 'camera', '', 'Save this instant as static per-key lighting') +
+        ? (!live && (!board || board.supportsLive)
+            ? field('Save <span id="onboardName">' + builtins[onboardEffect(s).builtin] + '</span> on start',
+                check('saveOnStart', saveOnStart()))
+            : '') +
+            btn('freeze', 'Save frame', 'camera', '', 'Save this instant as static per-key lighting') +
             (live
               ? btn('stop', 'Stop live', 'square', 'warn')
               : btn(
@@ -352,14 +369,7 @@ function lighting() {
         ),
       ),
     ]);
-    hint =
-      board && !board.supportsLive
-        ? 'This receiver supports saved lighting. Switch to USB for live effects.'
-        : s.effect === 'Audio'
-          ? 'Audio uses the default microphone while live. The preview simulates sound until you start.'
-          : live
-            ? 'Streaming to the keyboard. Minimise Prism to keep the effect running.'
-            : 'Live effects need Prism running. Save a frame to keep its colours when you quit.';
+    hint = liveHint();
   } else if (paint) {
     $('controls').innerHTML = grid([
       cell(
@@ -697,6 +707,7 @@ function liveStats() {
     el.textContent = board.lastReply
       ? 'Live frames confirmed ' +
         board.liveCount +
+        (board.liveFPS ? ' · ' + board.liveFPS + ' FPS' : '') +
         ' · missed ' +
         board.liveDrops +
         ' · ' +
@@ -1063,9 +1074,10 @@ async function stopLive(clear = false) {
   if (clear && loadJSON('resume')) await clearResume();
   connection();
 }
-async function startLive() {
+async function startLive(fallback = null) {
   if (!active() || live) return;
-  need(board.supportsLive, 'Connect by USB to use live effects on this keyboard.');
+  const b = board;
+  need(b.supportsLive, 'Connect by USB to use live effects on this keyboard.');
   if (s.effect === 'Audio') {
     const media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     try {
@@ -1083,24 +1095,41 @@ async function startLive() {
       throw e;
     }
   }
-  const token = {},
-    b = board;
+  // A forced exit cannot run cleanup. Only a manual Start can replace the
+  // onboard mode, once, before any volatile frame. Automatic resumes skip it.
+  try {
+    need(b === board, 'Keyboard disconnected.');
+    if (fallback) await b.lighting(fallback);
+    need(b === board, 'Keyboard disconnected.');
+  } catch (error) {
+    await stopLive();
+    throw error;
+  }
+  const token = { fallback };
   b.beginLive();
   live = token;
   playing = true;
   prev = performance.now();
   loopTask = (async () => {
     try {
+      let sampleStart = prev, confirmed = 0;
+      const framePeriod = b.wireless ? 65 : 50;
       while (live === token && board === b) {
         const begin = performance.now();
         if (audio) audio.analyser.getByteFrequencyData(bands);
         const ok = await b.stream(ledFrame(colours(s, now(), bands), s.vibrance));
         if (live !== token || board !== b) break;
-        liveStats();
+        const end = performance.now();
+        if (!b.aa && end - sampleStart >= 1000) {
+          b.liveFPS = ((b.liveCount - confirmed) * 1000 / (end - sampleStart)).toFixed(1);
+          confirmed = b.liveCount;
+          sampleStart = end;
+          liveStats();
+        }
         if (ok === false) {
           const until = performance.now() + [0, 25, 60, 140, 290, 550, 1000][b.misses];
-          while (live === token && board === b && performance.now() < until) await pause(20);
-        } else await pause(Math.max(5, 65 - (performance.now() - begin)));
+          while (live === token && board === b && performance.now() < until) await liveWait(20);
+        } else await liveWait(Math.max(5, framePeriod - (end - begin)));
       }
     } catch (e) {
       if (live === token) {
@@ -1357,9 +1386,12 @@ async function action(id) {
       playing = !playing;
       render();
       return;
-    case 'start':
-      if (active()) await exclusive(startLive);
+    case 'start': {
+      if (!active() || live) return;
+      const fallback = saveOnStart() ? onboardEffect(s) : null;
+      await exclusive(() => startLive(fallback), fallback ? 'Saving ' + builtins[fallback.builtin] + ' to keyboard' : '');
       return;
+    }
     case 'stop':
       await exclusive(() => stopLive(true));
       return;
@@ -1580,6 +1612,7 @@ function setColour(c) {
       'linear-gradient(90deg,' + s.palette.join() + ')';
     document.querySelector('.swatch.active').style.setProperty('--swatch', c);
     $('preset').value = presets();
+    if (!live) foot(liveHint());
   } else if (s.mode === 'paint') {
     s.brush = c;
     eraser = false;
@@ -1594,7 +1627,13 @@ function setColour(c) {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.type === 'range') {
+    // Preserve the current phase even after hours of Live streaming.
+    if (el.id === 'speed') clock = now() * liveRate(s.speed) / liveRate(+el.value);
     s[el.id] = +el.value;
+    if (el.id === 'light' && $('onboardName')) {
+      $('onboardName').textContent = builtins[onboardEffect(s).builtin];
+      foot(liveHint());
+    }
     el.style.setProperty('--pct', (100 * (el.value - el.min)) / (el.max - el.min) + '%');
     el.nextElementSibling.value = el.value + el.dataset.unit;
     draw();
@@ -1604,6 +1643,11 @@ document.addEventListener('input', (e) => {
 });
 async function inputChange(el) {
   const id = el.id;
+  if (id === 'saveOnStart') {
+    localStorage.setItem(id, JSON.stringify(el.checked));
+    foot(liveHint());
+    return;
+  }
   if (id === 'file' || id === 'load') {
     const file = el.files[0];
     el.value = '';

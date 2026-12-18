@@ -3,6 +3,7 @@ const path = require('node:path'),
   fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const updater = require('./update.cjs');
+const liveWait = require('./live-timer.cjs');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const ids = [0x8009, 0x800a, 0x880d, 0xfdfd, 0xfefe];
 const recognised = (d) => d.vendorId === 0xc45 && ids.includes(d.productId);
@@ -19,6 +20,9 @@ const restore = () => {
   }
 };
 app.setName('Prism AK820');
+// Keep HID callbacks at normal priority when minimized. Idle windows still
+// use background timer throttling and explicitly stop drawing previews.
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-renderer-backgrounding');
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', restore);
@@ -71,6 +75,18 @@ async function start() {
   ipcMain.handle('device-active', (e, active) => {
     checkSender(e);
     e.sender.setBackgroundThrottling(active !== true);
+  });
+  let waiting = false;
+  ipcMain.handle('live-wait', async (e, ms) => {
+    checkSender(e);
+    if (waiting || e.sender.getBackgroundThrottling() || !Number.isFinite(ms) || ms < 1 || ms > 65)
+      throw Error('Invalid Live wait');
+    waiting = true;
+    try {
+      await liveWait(ms);
+    } finally {
+      waiting = false;
+    }
   });
   const sendVisibility = () =>
     win.webContents.send('window-visible', win.isVisible() && !win.isMinimized());
