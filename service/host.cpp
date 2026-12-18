@@ -21,7 +21,7 @@ extern "C" {
 namespace {
 using namespace prism;
 using Clock = std::chrono::steady_clock;
-constexpr UINT Tray = WM_APP + 1, Restore = WM_APP + 2, Changed = WM_APP + 3;
+constexpr UINT Tray = WM_APP + 1, Restore = WM_APP + 2, Changed = WM_APP + 3, Status = WM_APP + 4;
 enum State { Idle = 1, Packed, Indexed, Unplugged, Failed };
 Config config{};
 HWND window;
@@ -229,6 +229,8 @@ LRESULT CALLBACK dispatch(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         // Reply only after the final USB transaction and handle close.
         shutdown();
         PostQuitMessage(0);
+        [[fallthrough]];
+    case Status:
         return LRESULT(frames.load()) * 8 + state.load();
     case WM_CLOSE:
         PostQuitMessage(0);

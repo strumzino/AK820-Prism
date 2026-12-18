@@ -4,7 +4,8 @@ contextBridge.exposeInMainWorld(
   Object.freeze({
     startup: (value) => ipcRenderer.invoke('startup', value),
     resume: (pid) => ipcRenderer.invoke('resume', pid),
-    detectedDevice: (pid, fromTray) => ipcRenderer.invoke('detected-device', pid, fromTray),
+    detectedDevice: (pid) => ipcRenderer.invoke('detected-device', pid),
+    claimTray: (pid) => ipcRenderer.invoke('claim-tray', pid),
     deviceActive: (active) => ipcRenderer.invoke('device-active', active),
     liveWait: (ms) => ipcRenderer.invoke('live-wait', ms),
     appInfo: () => ipcRenderer.invoke('app-info'),

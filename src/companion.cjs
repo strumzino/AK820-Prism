@@ -47,14 +47,14 @@ function encode(state, device, reconnect) {
 
 // A one-use window title distinguishes a running helper from a stale session
 // left by Quit, a crash, or a reboot. No listener or polling in the editor.
-function reclaim(title) {
+function contact(title, stop) {
   const user = require('@koromix/koffi-win32-x64').load('user32.dll');
   const find = user.func('void *FindWindowW(const char16_t *, const char16_t *)');
   const send = user.func('intptr_t SendMessageTimeoutW(void *, uint32_t, uintptr_t, intptr_t, uint32_t, uint32_t, uintptr_t *)');
   const hwnd = find('PrismLightingHost', title);
-  if (!hwnd) return 0;
+  if (!hwnd) return null;
   const reply = new BigUint64Array(1);
-  if (!send(hwnd, 0x8002, 0, 0, 3, 4000, reply))
+  if (!send(hwnd, stop ? 0x8002 : 0x8004, 0, 0, 3, 4000, reply))
     throw Error('The background process is still using the keyboard. Quit it from the tray and reopen Prism.');
   return Number(reply[0]);
 }
@@ -66,13 +66,16 @@ class Companion {
     this.session = path.join(folder, 'tray-session.json');
   }
 
-  takeBack() {
+  // Reopening the editor must not stop the stream during USB enumeration.
+  // Older helpers return zero for the new status query but still own the HID.
+  readSession(stop) {
     if (!fs.existsSync(this.session)) return null;
     const { title, device, state } = JSON.parse(fs.readFileSync(this.session, 'utf8'));
     if (!/^Prism-[a-f0-9]{32}$/.test(title)) throw Error('Invalid tray session. Quit the tray app and remove tray-session.json.');
-    const response = reclaim(title);
-    fs.unlinkSync(this.session);
-    if (!response) return null;
+    const response = contact(title, stop);
+    if (stop || response === null) fs.unlinkSync(this.session);
+    if (response === null) return null;
+    if (!stop && !response) return { device, state: { ...state, active: !!state.light } };
     const code = response % 8;
     return {
       device,
@@ -81,6 +84,14 @@ class Companion {
         frames: Math.floor(response / 8), failed: code === 5,
       },
     };
+  }
+
+  peek() {
+    return this.readSession(false);
+  }
+
+  takeBack() {
+    return this.readSession(true);
   }
 
   async launch(state, device, reconnect) {

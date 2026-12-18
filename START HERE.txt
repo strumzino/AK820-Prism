@@ -29,17 +29,16 @@ Per-key      Pick a brush and drag over keys. Save to keyboard writes the entire
 Live effects Choose Flow, click a colour dot, then click the colour square or
              type a hex value. Add, remove and reorder 2 to 8 colours. Use
              Start live. Minimise Prism to keep the animation going.
-             By default, Start live first replaces your saved lighting with
-             the built-in effect shown beside the checkbox. Untick it to keep
-             the previous setting. Once streaming stops, the keyboard should
-             return to its saved effect on its own.
+             On USB FF13, Save frame on start saves the current preview as
+             a still image in the keyboard's per-key slot before streaming.
+             Untick it to keep your previous lighting. Saving a frame, a
+             per-key layout or a built-in mode yourself turns it off until
+             you tick it again. Other devices offer a built-in effect instead.
 
-The keyboard runs its own animation with five speed and brightness levels.
-It uses its rainbow for a multicolour palette, or one colour if all stops match.
 Only Prism can animate a custom palette or react to the microphone. Changes
-while streaming are temporary. Stop and start Live again to save a new match.
-Automatic resume never rewrites saved lighting. Save frame stores the exact
-pattern as a still image in the per-key slot.
+while streaming are temporary. Choose Save frame to stop motion and store
+the current pattern. Reopening from the tray and automatic resume never
+rewrite saved lighting.
 
 For automatic live motion, start your effect, open Settings and enable Resume
 last live effect. Also enable Start in tray at sign-in to run when Windows starts.
@@ -53,7 +52,8 @@ Check Settings > Connection. If it says USB and FF13, you can close the window
 or minimise while running Flow, Pulse, Orbit, Ripple or Sparkle. The editor
 exits once PrismLighting.exe confirms the first frame. This small tray app
 keeps your exact animation running. It still uses some CPU to send frames.
-Click its icon or launch Prism.exe to return to the editor.
+Click its icon or launch Prism.exe to return to the editor. Your Live effect
+resumes automatically, even if Resume last live effect is turned off.
 
 Right-click the tray icon and choose Quit Prism to stop everything. Ending
 PrismLighting.exe, signing out or turning off the PC also ends the custom

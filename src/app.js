@@ -313,16 +313,20 @@ function vibranceSlider() {
     '</div>'
   );
 }
-const saveOnStart = () => loadJSON('saveOnStart') !== false;
+const ff13 = () => board && !board.aa && !board.wireless;
+const saveOnStart = () =>
+  (ff13() ? loadJSON('saveFrameOnStart') : null) ?? (loadJSON('saveOnStart') !== false);
+const fallbackName = () => ff13() ? 'frame' : builtins[onboardEffect(s).builtin];
 function liveHint() {
   if (board && !board.supportsLive) return 'This receiver supports saved lighting. Switch to USB for live effects.';
   const mic = s.effect === 'Audio' ? 'Audio uses the default microphone. ' : '';
   if (canTransfer()) return 'Close or minimise to keep Live running. Use Quit Prism in the tray to stop.';
   if (live)
     return mic + (live.fallback
-      ? 'Saved ' + builtins[live.fallback.builtin] + ' for when Prism stops. Restart Live to save changes.'
+      ? 'Saved ' + (live.fallback.frame ? 'a still frame' : builtins[live.fallback.builtin]) + ' for when Prism stops.'
       : 'Streaming while Prism runs. Your saved keyboard lighting is unchanged.');
   if (!saveOnStart()) return mic + 'Start live leaves the keyboard’s saved lighting unchanged.';
+  if (ff13()) return mic + 'Start live replaces the keyboard’s per-key colours with a still frame of the preview.';
   const mode = onboardEffect(s);
   return mic + 'Start live replaces saved lighting with ' + builtins[mode.builtin] +
     (mode.builtin && mode.rainbow ? ' in the keyboard’s rainbow colours.' : '.');
@@ -340,7 +344,7 @@ function lighting() {
     group(
       on
         ? (!live && (!board || board.supportsLive)
-            ? field('Save <span id="onboardName">' + builtins[onboardEffect(s).builtin] + '</span> on start',
+            ? field('Save <span id="onboardName">' + fallbackName() + '</span> on start',
                 check('saveOnStart', saveOnStart()))
             : '') +
             btn('freeze', 'Save frame', 'camera', '', 'Save this instant as static per-key lighting') +
@@ -1012,11 +1016,58 @@ function active() {
   return true;
 }
 const supportedDevice = (d) => d.vendorId === 0xc45 && deviceIDs.includes(d.productId);
-async function connect(auto = false, trayState = null) {
+let pendingLive;
+// The tray is a running session, independent of the optional sign-in resume.
+// Windows can report the display or receiver before the FF13 control interface.
+async function openTrayDevice(auto) {
+  const state = pendingLive;
+  const light = clone(getLight(state.light));
+  validProfile({ name: 'Live', data: { ...fresh(), ...light } });
+  need(light.mode === 'live' && light.effect !== 'Audio', 'Cannot restore this effect.');
+  let failure;
+  for (const delay of auto ? [0, 150, 350, 700, 1200] : [0]) {
+    if (delay) await pause(delay);
+    let candidate;
+    try {
+      if (auto) await window.prism.detectedDevice(0);
+      const devices = auto ? await navigator.hid.getDevices() :
+        await navigator.hid.requestDevice({ filters: [{ vendorId: 0xc45, productId: state.pid }] });
+      const list = devices.filter((d) => supportedDevice(d) && d.productId === state.pid);
+      if (!list.length) continue;
+      candidate = new Board(list);
+      need(!candidate.aa && !candidate.wireless, 'Expected a USB FF13 keyboard.');
+      if (auto) await window.prism.detectedDevice(candidate.pid);
+      // Opening FF13 sends no reports. The helper keeps writing until this
+      // handle is ready and the main process verifies the device identity.
+      await candidate.open();
+      const final = await window.prism.claimTray(candidate.pid);
+      pendingLive = null;
+      appInfo = { ...appInfo, trayState: final };
+      board = candidate;
+      if (!final?.active) {
+        notify('The tray stream has stopped. Start Live to play again.');
+        return;
+      }
+      s = { ...s, ...light };
+      stop = 0;
+      board.indexedLive = final.indexed;
+      clock = state.clock + (state.playing ? Math.max(0, Date.now() - state.timestamp) / 1000 : 0);
+      await startLive(null, state.playing);
+      return;
+    } catch (e) {
+      if (!pendingLive) throw e;
+      await candidate?.close();
+      failure = e;
+    }
+  }
+  throw failure || Error('Waiting for the USB keyboard used by the tray app. Reconnect its cable or choose Connect.');
+}
+async function connect(auto = false, skipResume = false) {
   if (busy || board) return;
   clearTimeout(reconnectTimer);
   await exclusive(async () => {
     need(navigator.hid, 'HID is unavailable. Open the Windows version of Prism.');
+    if (pendingLive) return openTrayDevice(auto);
     if (auto) await window.prism.detectedDevice(0);
     const list = auto
       ? (await navigator.hid.getDevices()).filter(supportedDevice)
@@ -1033,7 +1084,7 @@ async function connect(auto = false, trayState = null) {
       return;
     }
     const candidate = new Board(list);
-    const resumeAllowed = auto && (await window.prism.detectedDevice(candidate.pid, !!trayState?.active));
+    const resumeAllowed = auto && (await window.prism.detectedDevice(candidate.pid));
     try {
       await candidate.open();
     } catch (e) {
@@ -1042,19 +1093,7 @@ async function connect(auto = false, trayState = null) {
     }
     board = candidate;
     if (art && frames.length !== Math.min(board.limit, art.count)) await loadArt(art.file);
-    if (trayState?.active) {
-      need(resumeAllowed && board.pid === trayState.pid && !board.aa && !board.wireless,
-        'The keyboard used by the tray app is no longer connected.');
-      const light = getLight(trayState.light);
-      validProfile({ name: 'Live', data: { ...fresh(), ...light } });
-      need(light.mode === 'live' && light.effect !== 'Audio', 'Cannot restore this effect.');
-      s = { ...s, ...light };
-      board.indexedLive = trayState.indexed;
-      clock = trayState.clock + (trayState.playing ? Math.max(0, Date.now() - trayState.timestamp) / 1000 : 0);
-      await startLive(null, trayState.playing);
-    } else if (trayState?.failed) {
-      notify('Background lighting stopped after missed frames. Check the cable and start Live again.', true);
-    } else if (resumeAllowed) {
+    if (resumeAllowed && !skipResume) {
       const saved = loadJSON('resume');
       if (saved?.pid === board.pid && board.desc === saved.desc &&
           board.supportsLive && saved.data.effect !== 'Audio') {
@@ -1122,11 +1161,11 @@ async function startLive(fallback = null, animate = true) {
       throw e;
     }
   }
-  // A forced exit cannot run cleanup. Only a manual Start can replace the
-  // onboard mode, once, before any volatile frame. Automatic resumes skip it.
+  // Save once on manual Start, before any volatile frames. Returning from
+  // the tray and automatic resumes never overwrite the per-key slot.
   try {
     need(b === board, 'Keyboard disconnected.');
-    if (fallback) await b.lighting(fallback);
+    if (fallback) await b.lighting(fallback, fallback.frame);
     need(b === board, 'Keyboard disconnected.');
   } catch (error) {
     await stopLive();
@@ -1181,6 +1220,9 @@ async function write(label, job, updateLight = false) {
     await job(b);
     if (resumeAfter && board === b) await startLive();
     if (updateLight) {
+      // A deliberately saved frame, paint layout or built-in mode should
+      // survive subsequent Live sessions until the user opts in again.
+      if (ff13()) localStorage.setItem('saveFrameOnStart', 'false');
       profiles[current].data = clone(s);
       dirty = false;
       storeLocal(false);
@@ -1415,8 +1457,10 @@ async function action(id) {
       return;
     case 'start': {
       if (!active() || live) return;
-      const fallback = saveOnStart() ? onboardEffect(s) : null;
-      await exclusive(() => startLive(fallback), fallback ? 'Saving ' + builtins[fallback.builtin] + ' to keyboard' : '');
+      const fallback = !saveOnStart() ? null : ff13()
+        ? { frame: ledFrame(colours(s, clock, bands), s.vibrance) }
+        : onboardEffect(s);
+      await exclusive(() => startLive(fallback), fallback ? 'Saving ' + fallbackName() + ' to keyboard' : '');
       return;
     }
     case 'stop':
@@ -1658,7 +1702,7 @@ document.addEventListener('input', (e) => {
     if (el.id === 'speed') clock = now() * liveRate(s.speed) / liveRate(+el.value);
     s[el.id] = +el.value;
     if (el.id === 'light' && $('onboardName')) {
-      $('onboardName').textContent = builtins[onboardEffect(s).builtin];
+      $('onboardName').textContent = fallbackName();
       foot(liveHint());
     }
     el.style.setProperty('--pct', (100 * (el.value - el.min)) / (el.max - el.min) + '%');
@@ -1676,7 +1720,7 @@ async function inputChange(el) {
     return;
   }
   if (id === 'saveOnStart') {
-    localStorage.setItem(id, JSON.stringify(el.checked));
+    localStorage.setItem(ff13() ? 'saveFrameOnStart' : id, JSON.stringify(el.checked));
     foot(liveHint());
     return;
   }
@@ -1846,7 +1890,7 @@ navigator.hid?.addEventListener('connect', (e) => {
 async function toBackground() {
   await startupReady;
   clearTimeout(backgroundRetry);
-  if (windowVisible || !lightweight()) return;
+  if (windowVisible || !lightweight() || pendingLive) return;
   // Minimise may arrive during the initial onboard save or artwork decode.
   // Let it finish before attempting to release the editor.
   if (busy || artBusy) {
@@ -1883,10 +1927,15 @@ const startupReady = (async () => {
   if (window.prism) {
     appInfo = await window.prism.appInfo?.();
     if (Object.hasOwn(pages, appInfo?.trayState?.tab)) tab = appInfo.trayState.tab;
-    if (appInfo?.updatesEnabled) checkUpdates();
-    autostart = await window.prism.startup();
+    if (appInfo?.trayState?.active) pendingLive = appInfo.trayState;
     render();
   }
-  if (navigator.hid && window.prism?.detectedDevice) await connect(true, appInfo?.trayState);
+  if (navigator.hid && window.prism?.detectedDevice) await connect(true, appInfo?.trayState?.failed);
+  if (appInfo?.trayState?.failed) notify('Background lighting stopped after missed frames. Check the cable.', true);
+  if (appInfo?.updatesEnabled) checkUpdates();
+  if (window.prism) {
+    autostart = await window.prism.startup();
+    if (tab === 'Settings') render();
+  }
 })().catch(warn);
 window.prism?.onBackground?.(() => toBackground().catch(warn));

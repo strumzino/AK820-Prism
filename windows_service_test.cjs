@@ -17,18 +17,54 @@ async function editor() {
   const wc = win.webContents;
   const run = (code) => wc.executeJavaScript(code);
   await new Promise((resolve) => wc.once('did-finish-load', resolve));
+  if (step === 'reopen') {
+    // Leave the first scan empty, then expose a display and an unrelated
+    // receiver before FF13. No manual connect or Start live on reopen.
+    await wait(200);
+    const helper = new (require('./src/companion.cjs').Companion)(app.getPath('userData'), true);
+    const before = helper.peek()?.state;
+    assert(before?.active, 'Editor stopped the helper before finding its keyboard');
+    await run(fs.readFileSync('fake.js', 'utf8'));
+    await run(`
+      devices.forEach(d => d.productId = 0x8009);
+      const usb = devices;
+      sim('rf');
+      devices.push(usb[1]);
+    `);
+    await wait(450);
+    assert(helper.peek()?.state.frames > before.frames, 'USB enumeration interrupted playback');
+    await run('devices.push(usb[0])');
+  }
   await run('startupReady');
   for (let i = 0; i < 100 && !(await run('previewVisible() && !artBusy && !busy')); ++i) await wait(50);
   assert(await run('previewVisible() && !artBusy && lightweight()'));
   if (step !== 'idle') {
-    await run(fs.readFileSync('fake.js', 'utf8'));
-    await run('devices.forEach(d => d.productId = 0x8009); connect(true, appInfo.trayState)');
     if (step === 'start') {
+      await run(fs.readFileSync('fake.js', 'utf8'));
+      await run('devices.forEach(d => d.productId = 0x8009); connect(true)');
       await run(`
-        localStorage.setItem('saveOnStart', 'false');
         s.effect = 'Ripple'; s.speed = 74; s.dir = 1; s.palette = ['#114422', '#3377aa'];
+        const reports = [];
+        const send = board.control.sendFeatureReport.bind(board.control);
+        board.control.sendFeatureReport = async (id, data) => {
+          if (reports.length < 19) reports.push(data.slice());
+          await send(id, data);
+        };
+        const expected = ledFrame(colours(s, clock), s.vibrance);
         action('start');
       `);
+      for (let i = 0; i < 60 && !(await run('reports.length === 19')); i++) await wait(50);
+      assert(await run(`
+        reports[2][0] === 128 && reports[6][1] === 35 && reports[6][8] === 9 &&
+        reports[15][62] === 170 && reports[15][63] === 85 &&
+        reports[16][1] === 2 && reports[17][1] === 240 && reports[18][1] === 32 &&
+        keys.every(({id}) => {
+          const offset = (id % 16) * 4;
+          return reports[7 + Math.floor(id / 16)].slice(offset, offset + 4).join() === [id, ...expected[id]].join();
+        })
+      `));
+      await run('writes = []');
+      console.log('PASS all 81 saved per-key colours match the preview before Live');
       // Refuse a stale device identity after the renderer releases its handle.
       // The existing editor must reopen it and resume without a saved write.
       await run('board.pid = 0x800a');
@@ -48,6 +84,7 @@ async function editor() {
       console.log('After Electron exit:', info.frames, 'simulated frames,', fps.toFixed(1), 'fps including restart');
       assert(info.active && info.frames >= 45, 'Helper stopped when the editor exited');
       assert(await run("live && clock > 2 && !loadJSON('resume') && s.effect === 'Ripple' && s.speed === 74 && s.palette[1] === '#3377aa'"));
+      console.log('PASS automatic tray restore after late FF13 enumeration alongside receiver');
       await run('action("pause")');
     }
     await wait(350);

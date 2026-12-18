@@ -45,7 +45,7 @@ async function start() {
   const simulate = !app.isPackaged && process.argv.includes('--test-service');
   const companion = windows && process.arch === 'x64' && (app.isPackaged || simulate)
     ? new Companion(app.getPath('userData'), simulate) : null;
-  let returned, transferring = false, keepLive = false, quitting = false, transferTimer;
+  let pendingTray, transferring = false, keepLive = false, quitting = false, transferTimer;
   app.on('before-quit', () => { quitting = true; });
   if (windows) app.setAppUserModelId('Prism.AK820.Controller');
   win = new BrowserWindow({
@@ -127,16 +127,11 @@ async function start() {
     else detected.set(pid, { pid, serial });
     return true;
   });
-  ipcMain.handle('detected-device', (e, pid, fromTray) => {
+  ipcMain.handle('detected-device', (e, pid) => {
     checkSender(e);
     if (!pid) return detected.clear();
     if (detected.get(pid) === null) throw Error('Multiple devices detected. Click Connect to choose one.');
     lastChoice = simulate ? { pid, serial: '' } : detected.get(pid);
-    if (fromTray) {
-      const expected = returned?.state.active && returned.device;
-      returned = null;
-      return !!lastChoice && expected?.pid === pid && expected.serial === lastChoice.serial;
-    }
     return !!lastChoice && authorised?.pid === pid &&
       (!authorised.serial || lastChoice.serial === authorised.serial);
   });
@@ -196,9 +191,9 @@ async function start() {
   const updatesEnabled = windows && app.isPackaged && process.arch === 'x64';
   let available = null,
     installing = false;
-  function claimTray() {
+  function readTray(stop) {
     try {
-      return companion?.takeBack();
+      return stop ? companion?.takeBack() : companion?.peek();
     } catch (error) {
       // If we cannot verify the old writer stopped, do not start a second one.
       dialog.showErrorBox('Prism lighting', error.message);
@@ -207,8 +202,21 @@ async function start() {
   }
   ipcMain.handle('app-info', (e) => {
     checkSender(e);
-    returned = claimTray();
-    return { version: app.getVersion(), updatesEnabled, background: !!companion, trayState: returned?.state };
+    const current = readTray(false);
+    pendingTray = current?.state.active ? current.device : null;
+    const trayState = pendingTray ? current.state : current && readTray(true)?.state;
+    return { version: app.getVersion(), updatesEnabled, background: !!companion, trayState };
+  });
+  ipcMain.handle('claim-tray', (e, pid) => {
+    checkSender(e);
+    if (!pendingTray || pendingTray.pid !== pid || lastChoice?.pid !== pid ||
+        lastChoice.serial !== pendingTray.serial)
+      throw Error('Connect the same USB keyboard that is running in the tray.');
+    // The editor already has an open FF13 handle. Stop the old writer only
+    // now, immediately before the first WebHID frame.
+    const result = readTray(true);
+    pendingTray = null;
+    return result?.state;
   });
   ipcMain.on('keep-live', (e, enabled) => {
     checkSender(e);
@@ -216,7 +224,7 @@ async function start() {
   });
   ipcMain.handle('background', async (e, state) => {
     checkSender(e);
-    if (!companion || win.isVisible() || installing || transferring || quitting)
+    if (!companion || pendingTray || win.isVisible() || installing || transferring || quitting)
       throw Error('Prism is staying open.');
     transferring = true;
     try {
@@ -225,7 +233,7 @@ async function start() {
         authorised.serial === device.serial;
       await companion.launch(state, device, reconnect);
       if (win.isVisible() || installing || quitting) {
-        claimTray();
+        readTray(true);
         throw Error('Prism is staying open.');
       }
       ses.flushStorageData();
@@ -242,7 +250,7 @@ async function start() {
   });
   ipcMain.handle('install-update', async (e, version) => {
     checkSender(e);
-    if (!updatesEnabled || !available || available.version !== version || installing)
+    if (!updatesEnabled || !available || available.version !== version || installing || pendingTray)
       throw Error('Check for updates again.');
     installing = true;
     try {
@@ -261,6 +269,10 @@ async function start() {
         { type: 'separator' },
         { label: 'Quit Prism', click: () => {
           if (transferring) return;
+          if (pendingTray) {
+            readTray(true);
+            pendingTray = null;
+          }
           keepLive = false;
           win.close();
         } },

@@ -39,12 +39,13 @@ def test(p):
  click('start');p.wait_for_timeout(300);click('stop')
  rows=ev('writes')
  assert commands()[:2]==[24,19] and commands()[3:5]==[2,240]
- assert rows[2][2]==16 and rows[2][10:14]==[1,4,2,1],rows[2]
- rows=rows[5:]
+ assert rows[2][2]==128 and rows[2][11]==5 and rows[2][16:18]==[170,85],rows[2]
+ assert commands()[5:7]==[24,35] and rows[6][10]==9 and commands()[16:18]==[2,240]
+ rows=rows[18:]
  assert len(rows)>=10 and len(rows)%10==0,len(rows)
  for i in range(0,len(rows),10):
   assert rows[i][2:4]==[4,32] and rows[i+9][2:4]==[4,2] and rows[i][10]==8,rows[i]
- print('PASS one saved Flowing mode followed by volatile frames',len(rows)//10)
+ print('PASS one saved per-key frame followed by volatile frames',len(rows)//10)
  reset();click('mode:builtin');p.select_option('#builtin','11');click('applyLight')
  assert commands()[:2]==[24,19] and commands()[3:]==[2,240],commands()
  assert ev('writes[2][2]===11')

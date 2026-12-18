@@ -41,8 +41,12 @@ SHA-256, applies the version and icon, and packages the app and notices in
 For USB FF13 keyboards (0C45:8009 and 0C45:800A), closing or minimising
 while Flow, Pulse, Orbit, Ripple or Sparkle is playing starts a per-user
 tray process. The editor finishes its current frame, releases the USB
-interface and exits after the helper confirms a frame. Opening Prism again
-stops the helper and restores the running effect without an onboard save.
+interface and exits after the helper confirms a frame. When Prism reopens,
+the helper keeps streaming while the editor looks for the matching FF13
+interface, even if the display or a receiver appears first. Once the editor
+has opened that interface and verified its identity, it takes over the
+running effect without another onboard save or a manual reconnect. This
+works independently of the sign-in resume setting.
 Right-click the tray icon and choose **Quit Prism** to end the stream.
 The effect still needs a running host. No firmware change, elevation or
 Windows service registration is involved.
@@ -100,7 +104,7 @@ minimise with simulated USB, and logs the helper's memory and CPU use.
 - hid.js selects a transport using both ID and descriptors. It has separate lighting, keymap, system, clock and screen operations. The FF13 legacy path uses 64-byte feature reports. The AA protocol uses acknowledged output reports. Legacy FDFD uses checksummed 32-byte reports. PID 8009 or 800A can occur in either USB family. A matching 880D web layout is also allowed. Some protocol variants and ISO keys remain outside the supported layout.
 - art.js stores the last imported original in IndexedDB and uses WebCodecs and Canvas for frame decoding, resizing and RGB565 conversion. No startup display or clock operations are scheduled. Legacy screen writes target slot 1 on the 4096-byte data endpoint only. A 4104-byte endpoint uses AA 50 framing with 55 41 acknowledgements.
 - app.js owns the draft, profiles, input handling and exclusive device actions. Its live loop waits for one frame before starting the next. It never streams through persistent per-key writes.
-- Manual Start live can first save a matching built-in mode. Flow maps to Flowing, Scrolling or Tilt by direction. Pulse, Orbit, Ripple, Sparkle and Audio map to Pulsating, Rotating, Ripples, Glittering and Breathing. Brightness zero saves Off. Automatic resumes skip the save.
+- On USB FF13, **Save frame on start** sends the corrected colours of all 81 keys to the per-key slot once before streaming. The mode and table must both be acknowledged. Explicitly saving lighting switches this option off so another Start leaves that lighting intact. Other transports keep the matching built-in mode option. Automatic resumes skip all saves.
 - live-timer.cjs uses one-shot Windows high-resolution timers for Live packet spacing and falls back to main-process timers if unavailable. USB targets 20 FPS subject to device acknowledgements. The FF13 connection panel shows confirmed frames per second and missed frames.
 - main.cjs and preload.cjs implement the desktop window, filtered HID access, optional audio input, tray, startup settings and opt-in live resume. The renderer has no Node integration. The build contains no firmware updater.
 - Prism detects one supported USB keyboard or 2.4 GHz receiver at startup and on device changes. It checks report layouts before opening interfaces. Receivers can require a wake and battery query. AA boards require an identity read. Detection never saves settings. Only previously authorised live effects can resume automatically.
