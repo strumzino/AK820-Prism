@@ -1,0 +1,101 @@
+PRISM 1.0   /   AJAZZ AK820 PRO   /   WINDOWS 10 OR 11 x64
+
+Prism is independent, unsigned software. It targets stock firmware and the
+81-key ANSI keyboard with a square colour screen. It has been exercised with
+simulated HID devices. Physical hardware and Windows are still unverified.
+
+GET STARTED
+
+1. Use Extract All on the zip. Keep the whole folder together. Open Prism.exe.
+   No installer, web browser, administrator access or additional driver is needed.
+   Windows may warn that this build has an unknown publisher.
+2. Exit the official AJAZZ program, including its tray icon. If it keeps opening
+   with Windows, its clock sync can still change your screen.
+3. Set the switch to USB and plug in a USB data cable. Or use 2.4G, insert the
+   receiver and press a key to wake the keyboard. Click Connect and choose only
+   your AK820 Pro or its own receiver. Bluetooth cannot configure this board.
+4. For a first test, leave Display alone. Select Lighting > Built-in > Flowing,
+   choose your colour with Rainbow unchecked, then Save to keyboard. Check the
+   result on the keyboard before quitting and reopening Prism.
+
+WHAT STAYS ON THE KEYBOARD
+
+Built-in     20 modes including Off. Save to keyboard sends the selected mode
+             once. The keyboard runs its own effect with Prism closed.
+Per-key      Pick a brush and drag over keys. Save to keyboard writes the entire
+             static colour map. Unpainted keys are dark.
+Live effects Choose Flow, click a colour dot, then click the colour square or
+             type a hex value. Add, remove and reorder 2 to 8 colours. Use
+             Start live. Minimise Prism to the tray to keep the animation going.
+             Closing Prism stops the stream. The keyboard normally returns to
+             its last saved lighting. Save frame stores a still version of your
+             pattern in the per-key slot. A live palette cannot be saved as a
+             moving onboard effect through the supported commands.
+
+For automatic live motion, start your effect, open Settings and enable Resume
+last live effect. Also enable Start in tray at sign-in to run when Windows starts.
+Stop live or saving onboard lighting disables live resume. Audio uses the default
+microphone while active and always requires a manual start. Turn off sign-in
+startup before moving or deleting the app folder.
+
+The common FDFD receiver supports built-in lighting and per-key writes. It does
+not expose the live RGB stream used here. An FEFE receiver must report a
+supported keyboard ID. Live effects on FEFE require its 64-byte interface and
+lighting version 1, and are experimental. Use USB if the option is unavailable.
+Settings can behave differently between connection modes and firmware revisions.
+A receiver reporting that data was sent does not prove the keyboard applied it.
+
+PROTECTING THE SCREEN
+
+Prism does not sync the clock or send screen artwork when launched, connected,
+closed, or when changing lighting. If your existing GIF is working, you can
+leave Display untouched. The preview is local. It cannot read your current GIF
+back from the keyboard.
+
+Display > Import artwork keeps the source GIF or image on this PC separately
+from profiles. Use Save original for a backup. Replacing the local file does
+not upload it. Upload to screen and Sync clock each require confirmation.
+Syncing time can switch the display away from the GIF. Try Fn + Delete to
+cycle display pages on supported firmware.
+
+Uploads require a wired data cable and a compatible screen interface. Keep
+the computer awake and the cable attached until complete. The upload may
+replace the saved image as soon as it starts. Do not interrupt it. A failed
+transfer can leave a partial image or unresponsive keyboard. If an error has
+ended the transfer, power-cycle the keyboard before trying again.
+
+Files up to 32 MB and 1,500 source frames are accepted. Prism scales to 128
+by 128 and samples long animations to fit the supported limit, up to 140
+frames. Timing is approximate. On some firmware, including reported 1.16
+units, changing connection mode or disconnecting power loses a GIF even with
+the vendor tools. Re-upload the local copy without importing it again.
+
+PROFILES, KEYS AND MACROS
+
+The small disk next to the profile saves locally. The profile menu can save
+as, load, import or export a JSON profile. An asterisk marks local edits.
+The editor remembers the draft. It does not read your existing settings from
+the board. Profiles exclude artwork. Changing profile does not write to the
+keyboard. Use the relevant page's apply button.
+
+Keymap replaces the selected whole layer. Default main keys use ANSI layout.
+Fn defaults leave the firmware shortcuts available. Reset draft edits the
+local layer only. To restore the factory layer, reset the draft and apply it.
+Macros can record key taps and shortcuts inside Prism or use the step editor.
+Esc or loss of focus stops recording. Keep sensitive data out of recordings.
+Assign a macro to a key under Keymap and apply that layer via USB. Applying
+a layer that uses macros replaces the entire shared device macro bank.
+Back up existing custom mappings in their original program before replacing
+them. Settings sends all displayed device options together. Some firmware
+ignores shortcut locks or swaps Win and Alt+Tab lock behaviour.
+
+TROUBLESHOOTING
+
+If the receiver does not answer, wake the keyboard, reconnect and use USB if
+needed. Check that no second driver or second keyboard is attached. A cable
+that only charges will not work. An unrecognised report layout is rejected.
+Do not use this package with an AK820 Max, HE, non-Pro or custom firmware.
+
+The desktop runtime is Electron. Profiles and artwork use the application's
+local data directory. If you clear app data you lose unsaved local backups.
+The source archive includes protocol references and reproducible test steps.

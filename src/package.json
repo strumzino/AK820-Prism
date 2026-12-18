@@ -1,0 +1,9 @@
+{
+  "name": "prism-ak820",
+  "productName": "Prism AK820",
+  "version": "1.1.0",
+  "description": "Local lighting, display and key controls for the AJAZZ AK820 Pro",
+  "main": "main.cjs",
+  "scripts": { "start": "electron ." },
+  "devDependencies": {"electron":"45.8.1"}
+}

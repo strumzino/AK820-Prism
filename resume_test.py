@@ -1,0 +1,30 @@
+from check import *
+with sync_playwright() as w:
+ b,p=open_app(w,1200,820,Path('fake.js').read_text())
+ p.set_default_timeout(6000)
+ def click(a):
+  p.locator('[data-do="'+a+'"]').first.click()
+  p.wait_for_timeout(130)
+ try:
+  click('connect');click('start');click('tab:Settings')
+  p.locator('#resume').check()
+  assert p.evaluate('!!loadJSON("resume").pid')
+  p.reload();p.wait_for_timeout(800)
+  assert p.evaluate('!!live&&!!board&&writes.length>10')
+  assert p.evaluate('writes.every(a=>a[0]===0xff13) && writes.filter((v,i)=>i%10===0).every(v=>v[3]===32)')
+  print('PASS resume uses only volatile lighting frames')
+  click('mode:builtin');p.select_option('#builtin','16');click('applyLight');p.wait_for_timeout(1650)
+  assert p.evaluate('!localStorage.getItem("resume")&&!live')
+  p.reload();p.wait_for_timeout(600)
+  assert p.evaluate('!live&&!board&&writes.length===0&&s.mode==="builtin"')
+  print('PASS built-in overrides previous live resume and restarts without sending settings')
+  click('mode:live');p.select_option('#preset','Ocean');click('dir:1');click('effect:2')
+  assert p.evaluate('s.palette.length===2&&s.effect==="Orbit"')
+  for i in range(6):click('add')
+  assert p.evaluate('s.palette.length===8')
+  for i in range(5):
+   click('effect:'+str(i))
+   assert p.evaluate('JSON.stringify(colours(s,0))!==JSON.stringify(colours(s,.5))')
+  print('PASS palette editing and effect motion')
+  p.screenshot(path='final_check.png',full_page=True)
+ finally:b.close()

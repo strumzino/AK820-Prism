@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Prism · AK820 Pro</title>
+    <link rel="icon" href="icon.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="shell head">
+        <div class="brand">
+          <svg viewBox="0 0 36 34" width="36" height="34" fill="none" aria-hidden="true">
+            <path
+              d="M2 29L15.6 5c1.1-2 3.7-2 4.8 0L34 29H2Z"
+              stroke="#C3AEFF"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="3.8"
+            />
+            <path d="m10 29 8-14 8 14" stroke="#8865FF" stroke-linejoin="round" stroke-width="3.8" />
+            <path d="M4 29h28" stroke="#FB8EE7" stroke-linecap="round" stroke-width="3.8" /></svg
+          >Prism
+        </div>
+        <nav id="nav"></nav>
+        <div class="row" id="link"></div>
+      </div>
+    </header>
+    <main class="shell">
+      <section id="bar">
+        <div class="row">
+          <h1>AJAZZ AK820 Pro</h1>
+          <span class="badge" id="status"></span>
+        </div>
+        <div class="row" id="profilebar"></div>
+      </section>
+      <section id="stage">
+        <div id="case">
+          <div id="deck">
+            <div id="keys"></div>
+            <div id="knob"></div>
+            <canvas id="tft" width="128" height="128" title="Local display preview"></canvas>
+            <div id="indicators"><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <div id="stageTools"></div>
+      </section>
+      <section id="tools"></section>
+      <section id="controls"></section>
+      <footer id="foot"></footer>
+    </main>
+    <div id="message" role="status" hidden></div>
+    <dialog id="dialog"></dialog>
+    <input type="file" id="file" hidden accept="image/gif,image/png,image/jpeg,image/webp" />
+    <input type="file" id="load" hidden accept=".json,application/json" />
+    <script src="icons.js"></script>
+    <script src="model.js"></script>
+    <script src="hid.js"></script>
+    <script src="art.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

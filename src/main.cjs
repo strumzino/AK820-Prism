@@ -1,0 +1,171 @@
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, session } = require('electron');
+const path = require('node:path'),
+  fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const ids = [0x8009, 0x800a, 0x880d, 0xfdfd, 0xfefe];
+const recognised = (d) => d.vendorId === 0xc45 && ids.includes(d.productId);
+let win,
+  tray,
+  authorised,
+  lastChoice,
+  choosing = false;
+const restore = () => {
+  if (win) {
+    win.show();
+    win.restore();
+    win.focus();
+  }
+};
+app.setName('Prism AK820');
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', restore);
+  app.whenReady().then(start);
+  app.on('window-all-closed', () => app.quit());
+}
+async function start() {
+  const file = path.join(app.getPath('userData'), 'resume-device.json');
+  try {
+    authorised = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {}
+  const ses = session.defaultSession;
+  ses.webRequest.onBeforeRequest(
+    { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+    (_, callback) => callback({ cancel: true }),
+  );
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
+  const windows = process.platform === 'win32';
+  if (windows) app.setAppUserModelId('Prism.AK820.Controller');
+  win = new BrowserWindow({
+    title: 'Prism · AK820 Pro',
+    width: 1290,
+    height: 935,
+    minWidth: 944,
+    minHeight: 680,
+    backgroundColor: '#0e0f14',
+    show: false,
+    icon,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+      webSecurity: true,
+      webviewTag: false,
+      spellcheck: false,
+    },
+  });
+  Menu.setApplicationMenu(null);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  const local = (wc) => wc === win?.webContents && wc.getURL() === page;
+  const checkSender = (e) => {
+    if (!local(e.sender) || e.senderFrame !== win.webContents.mainFrame) throw Error('Unexpected window');
+  };
+  const matches = (d, r) =>
+    r && recognised(d) && d.productId === r.pid && (!r.serial || d.serialNumber === r.serial);
+  ses.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if (wc ? !local(wc) : !origin?.startsWith('file:')) return false;
+    return permission === 'hid' || permission === 'media';
+  });
+  ses.setPermissionRequestHandler(async (wc, permission, reply, details) => {
+    if (!local(wc) || permission !== 'media' || details.mediaTypes?.includes('video')) return reply(false);
+    const r = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: 'Use your microphone for audio lighting?',
+      detail:
+        'Prism reads volume and frequency levels locally while Audio is running. No sound is recorded or sent anywhere.',
+      buttons: ['Cancel', 'Allow'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    reply(r.response === 1);
+  });
+  ses.setDevicePermissionHandler(
+    ({ deviceType, device, origin }) =>
+      deviceType === 'hid' &&
+      origin?.startsWith('file:') &&
+      !!(matches(device, authorised) || matches(device, lastChoice)),
+  );
+  ses.on('select-hid-device', async (e, details, callback) => {
+    e.preventDefault();
+    if (choosing || details.frame !== win.webContents.mainFrame) return callback();
+    const devices = [
+      ...new Map(details.deviceList.filter(recognised).map((d) => [d.deviceId, d])).values(),
+    ];
+    if (!devices.length) return callback();
+    choosing = true;
+    try {
+      const labels = devices.map(
+        (d) =>
+          ([0xfdfd, 0xfefe].includes(d.productId) ? '2.4 GHz' : 'USB') +
+          ' · ' +
+          (d.name || 'Keyboard') +
+          ' (' +
+          d.productId.toString(16).toUpperCase() +
+          ')',
+      );
+      const result = await dialog.showMessageBox(win, {
+        type: 'question',
+        title: 'Connect',
+        message: 'Choose your AK820 Pro',
+        detail:
+          'Select only your AJAZZ AK820 Pro or its receiver. Other keyboards may share these IDs. Close the official driver first.',
+        buttons: [...labels, 'Cancel'],
+        defaultId: 0,
+        cancelId: labels.length,
+        noLink: true,
+      });
+      const d = devices[result.response];
+      if (d) lastChoice = { pid: d.productId, serial: d.serialNumber || '' };
+      callback(d?.deviceId);
+    } catch {
+      callback();
+    } finally {
+      choosing = false;
+    }
+  });
+  ipcMain.handle('resume', (e, pid) => {
+    checkSender(e);
+    if (pid && pid !== lastChoice?.pid && pid !== authorised?.pid)
+      throw Error('Connect the keyboard first.');
+    authorised = pid ? (lastChoice?.pid === pid ? lastChoice : authorised) : null;
+    fs.writeFileSync(file, JSON.stringify(authorised));
+    return !!authorised;
+  });
+  ipcMain.handle('startup', (e, value) => {
+    checkSender(e);
+    if (!windows) return false;
+    const opts = { path: process.execPath, args: ['--tray'] };
+    if (typeof value === 'boolean') app.setLoginItemSettings({ openAtLogin: value, ...opts });
+    return app.getLoginItemSettings(opts).openAtLogin;
+  });
+  if (windows) {
+    tray = new Tray(icon.resize({ width: 32, height: 32 }));
+    tray.setToolTip('Prism · AK820 Pro');
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Open Prism', click: restore },
+        { type: 'separator' },
+        { label: 'Quit Prism', click: () => win.close() },
+      ]),
+    );
+    tray.on('click', restore);
+    win.on('minimize', () => {
+      if (tray) win.hide();
+    });
+  }
+  win.webContents.on('will-prevent-unload', () => {
+    if (win && !win.isVisible()) restore();
+  });
+  win.on('closed', () => {
+    tray?.destroy();
+    tray = null;
+    win = null;
+  });
+  await win.loadFile(path.join(__dirname, 'index.html'));
+  if (!tray || !process.argv.includes('--tray')) win.show();
+}
