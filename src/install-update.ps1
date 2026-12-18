@@ -2,6 +2,14 @@
 $ErrorActionPreference = 'Stop'
 $stage = $PSScriptRoot
 $root = [IO.Path]::GetDirectoryName($stage)
+$log = Join-Path $stage 'update.log'
+function Write-UpdateLog([string]$Message) {
+    [IO.File]::AppendAllText($log, $Message + [Environment]::NewLine)
+}
+trap {
+    Write-UpdateLog ('ERROR ' + $_.Exception.Message)
+    break
+}
 $parent = Get-Process -Id ([int]$env:PRISM_PID)
 $exe = Join-Path $root 'Prism.exe'
 if ([IO.Path]::GetFullPath($parent.Path) -ne $exe -or (Split-Path $stage -Leaf) -notlike '.prism-update-*') {
@@ -33,16 +41,7 @@ foreach ($name in $files) {
         throw ('Unexpected package path: ' + $name)
     }
 }
-$log = Join-Path $stage 'update.log'
-function Write-UpdateLog([string]$Message) {
-    [IO.File]::AppendAllText($log, $Message + [Environment]::NewLine)
-}
-trap {
-    Write-UpdateLog $_.Exception.Message
-    break
-}
-Write-UpdateLog 'Waiting for Prism to close.'
-Write-Output 'READY'
+Write-UpdateLog 'READY'
 if (!$parent.WaitForExit(60000)) { throw 'Prism did not exit within 60 seconds.' }
 $parent.Dispose()
 Write-UpdateLog 'Replacing application files.'

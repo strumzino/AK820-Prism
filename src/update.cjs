@@ -1,6 +1,8 @@
 // Only the Windows main process can fetch releases. No renderer-supplied URLs or paths.
 const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { setTimeout: wait } = require('node:timers/promises');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
@@ -72,32 +74,28 @@ async function install(update) {
     const script = path.join(stage, 'install-update.ps1');
     await fs.copyFile(path.join(__dirname, 'install-update.ps1'), script);
     const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    // Keep stdio connected until the helper has validated the ZIP. A detached
-    // Windows console process can exit without delivering its ready signal.
+    // Windows closes ordinary child processes when Prism exits. Use a
+    // detached helper and a private status file instead of inherited pipes.
     const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-File', script], {
       cwd: stage,
       env: { ...process.env, PRISM_PID: String(process.pid), PRISM_VERSION: update.version },
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+      stdio: 'ignore',
     });
-    await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      let detail = '';
-      child.stderr.setEncoding('utf8');
-      child.stderr.on('data', (data) => { detail = (detail + data).slice(0, 1024); });
-      child.once('close', (code) => {
-        reject(Error('Could not prepare the Windows update (' + code + '). ' + (detail || output).trim()));
-      });
-      child.stdout.setEncoding('utf8');
-      let output = '';
-      child.stdout.on('data', (data) => {
-        output = (output + data).slice(-1024);
-        if (output.trim() === 'READY') resolve();
-      });
-    });
-    child.stdout.destroy();
-    child.stderr.destroy();
-    child.unref(); // Allow Prism to exit while the helper is waiting for it.
+    await once(child, 'spawn');
+    child.unref();
+    // Only wait during a user-requested installation. Never quit until the
+    // helper has verified the executable and is waiting for this exact PID.
+    const log = path.join(stage, 'update.log');
+    for (let attempt = 0; attempt < 240; attempt++) {
+      await wait(250);
+      const status = await fs.readFile(log, 'utf8').catch(() => '');
+      if (status.startsWith('READY')) return;
+      if (status.startsWith('ERROR')) throw Error(status.trim());
+      if (child.exitCode) break;
+    }
+    throw Error('The Windows update helper did not start. Check PowerShell permissions or install the ZIP manually.');
   } catch (e) {
     await fs.rm(stage, { recursive: true, force: true }).catch(() => {});
     throw e;
