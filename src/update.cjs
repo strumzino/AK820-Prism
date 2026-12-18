@@ -1,7 +1,8 @@
 // Only the Windows main process can fetch releases. No renderer-supplied URLs or paths.
 const { createHash } = require('node:crypto');
-const { spawn } = require('node:child_process');
-const { once } = require('node:events');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const run = promisify(execFile);
 const { setTimeout: wait } = require('node:timers/promises');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -74,17 +75,19 @@ async function install(update) {
     const script = path.join(stage, 'install-update.ps1');
     await fs.copyFile(path.join(__dirname, 'install-update.ps1'), script);
     const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    // Windows closes ordinary child processes when Prism exits. Use a
-    // detached helper and a private status file instead of inherited pipes.
-    const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-File', script], {
+    // libuv kills direct child processes when the app exits. Start-Process
+    // gives the installer its own lifetime and a normal PowerShell host.
+    // The command is constant. No paths or release fields are interpolated.
+    const launch = [
+      "$ErrorActionPreference = 'Stop'",
+      "Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden " +
+        "-WorkingDirectory (Get-Location).Path -ArgumentList '-NoProfile -NonInteractive -File install-update.ps1'",
+    ].join('; ');
+    await run(shell, ['-NoProfile', '-NonInteractive', '-Command', launch], {
       cwd: stage,
       env: { ...process.env, PRISM_PID: String(process.pid), PRISM_VERSION: update.version },
       windowsHide: true,
-      detached: true,
-      stdio: 'ignore',
     });
-    await once(child, 'spawn');
-    child.unref();
     // Only wait during a user-requested installation. Never quit until the
     // helper has verified the executable and is waiting for this exact PID.
     const log = path.join(stage, 'update.log');
@@ -93,7 +96,6 @@ async function install(update) {
       const status = await fs.readFile(log, 'utf8').catch(() => '');
       if (status.startsWith('READY')) return;
       if (status.startsWith('ERROR')) throw Error(status.trim());
-      if (child.exitCode) break;
     }
     throw Error('The Windows update helper did not start. Check PowerShell permissions or install the ZIP manually.');
   } catch (e) {
