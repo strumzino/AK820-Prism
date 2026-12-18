@@ -705,6 +705,49 @@ function liveStats() {
         board.lastReply
       : 'No live frames sent this session.';
 }
+let appInfo,
+  availableUpdate = null,
+  checkingUpdates = false,
+  announceUpdate = false;
+function showUpdateNotice() {
+  if (announceUpdate && previewVisible()) {
+    announceUpdate = false;
+    notify('Prism ' + availableUpdate + ' is available. Open Settings to update.');
+  }
+}
+async function checkUpdates(manual = false) {
+  if (checkingUpdates) return;
+  checkingUpdates = true;
+  if (tab === 'Settings') render();
+  try {
+    availableUpdate = await window.prism.checkUpdates();
+    announceUpdate = !!availableUpdate;
+    if (availableUpdate) showUpdateNotice();
+    else if (manual) notify('Prism is up to date.');
+  } catch (error) {
+    if (manual) warn(error);
+  } finally {
+    checkingUpdates = false;
+    if (tab === 'Settings') render();
+  }
+}
+async function installUpdate() {
+  const version = availableUpdate;
+  if (!version) return;
+  if (live || loopTask) return notify('Stop live lighting before updating Prism.', true);
+  const yes = await ask(
+    'Update Prism to ' + version + '?',
+    'Prism will download the Windows app from GitHub, verify it and restart. Your profiles and keyboard settings stay in place.',
+    'Update and restart',
+  );
+  if (!yes || busy || live || loopTask) return;
+  let ready = false;
+  await exclusive(async () => {
+    await window.prism.installUpdate(version);
+    ready = true;
+  }, 'Downloading and verifying Prism ' + version, false);
+  if (ready) window.close();
+}
 function settingsPanel() {
   $('tools').innerHTML =
     '<h2>Settings</h2>' + btn('applySettings', 'Apply device settings', 'save', 'primary');
@@ -741,7 +784,12 @@ function settingsPanel() {
           ? field('Start in tray at sign-in', check('startup', autostart)) +
               field('Resume last live effect', check('resume', !!loadJSON('resume'))) +
               '<p>To enable resume, connect and start a live effect first. Prism can restore it on this keyboard when the app starts or the cable is reconnected. Audio always needs a manual start.</p>' +
-              '<small>Minimise to the tray to keep streaming. Closing the window quits Prism.</small>'
+              '<small>Minimise to the tray to keep streaming. Closing the window quits Prism.</small>' +
+              (appInfo?.updatesEnabled
+                ? availableUpdate
+                  ? btn('installUpdate', 'Update to ' + esc(availableUpdate), 'download', 'primary')
+                  : btn('checkUpdates', checkingUpdates ? 'Checking…' : 'Check for updates', '', '', '', checkingUpdates)
+                : '')
           : '<p>Run Prism.exe for system tray and sign-in options.</p>',
       ),
     ),
@@ -761,7 +809,8 @@ function settingsPanel() {
           '</p>' +
           (board && !board.aa && !board.wireless ? '<small id="liveStats"></small>' : '') +
           btn('help', 'Connection guide', 'circle-help') +
-          '<small>Prism 1.1 · Independent software for the AK820 Pro. No firmware updates.</small>',
+          '<small>Prism ' + esc(appInfo?.version || '') +
+          ' · Independent software for the AK820 Pro. No firmware updates.</small>',
       ),
     ),
   ]);
@@ -890,6 +939,7 @@ function refreshPreview() {
 function visibilityChanged() {
   refreshPreview();
   liveStats();
+  showUpdateNotice();
 }
 document.addEventListener('visibilitychange', visibilityChanged);
 window.prism?.onVisibility?.((visible) => {
@@ -900,7 +950,7 @@ function warn(e) {
   notify(e?.message || String(e), true);
 }
 // Serialise user actions. A live frame must finish before a settings transfer.
-async function exclusive(job, label = '') {
+async function exclusive(job, label = '', device = true) {
   if (busy) return;
   busy = true;
   document.querySelector('main').inert = true;
@@ -909,18 +959,20 @@ async function exclusive(job, label = '') {
     dialog.innerHTML =
       '<h2>' +
       esc(label) +
-      '</h2><p id="progressText">Keep Prism open and the keyboard connected.</p><progress id="progress"></progress>';
+      '</h2><p id="progressText">' +
+      (device ? 'Keep Prism open and the keyboard connected.' : 'Prism will restart when the update is ready.') +
+      '</p><progress id="progress"></progress>';
     dialog.showModal();
   }
   try {
-    await window.prism?.deviceActive?.(true);
+    if (device) await window.prism?.deviceActive?.(true);
     await job();
   } catch (e) {
     warn(e);
   } finally {
     if (label) dialog.close();
     busy = false;
-    if (!live) window.prism?.deviceActive?.(false).catch(warn);
+    if (device && !live) window.prism?.deviceActive?.(false).catch(warn);
     document.querySelector('main').inert = false;
     document.querySelector('header').inert = false;
     render();
@@ -1181,6 +1233,10 @@ async function action(id) {
     render();
   }
   switch (a) {
+    case 'checkUpdates':
+      return checkUpdates(true);
+    case 'installUpdate':
+      return installUpdate();
     case 'tab':
       tab = b;
       render();
@@ -1696,6 +1752,8 @@ navigator.hid?.addEventListener('connect', () => {
 render();
 (async () => {
   if (window.prism) {
+    appInfo = await window.prism.appInfo?.();
+    if (appInfo?.updatesEnabled) checkUpdates();
     autostart = await window.prism.startup();
     if (tab === 'Settings') render();
   }

@@ -1,0 +1,97 @@
+// Only the Windows main process can fetch releases. No renderer-supplied URLs or paths.
+const { createHash } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pipeline } = require('node:stream/promises');
+const { createWriteStream } = require('node:fs');
+
+const repo = 'strumzino/AK820-Prism';
+const latest = 'https://api.github.com/repos/' + repo + '/releases/latest';
+const headers = { 'User-Agent': 'AK820-Prism-Updater' };
+
+function selectUpdate(current, release) {
+  const tag = release.tag_name;
+  if (release.draft || release.prerelease || !/^v?\d+\.\d+\.\d+$/.test(tag)) return null;
+  const version = tag.replace(/^v/, '');
+  const installed = current.split('.').map(Number);
+  const parts = version.split('.').map(Number);
+  const index = parts.findIndex((n, i) => n !== installed[i]);
+  if (index < 0 || parts[index] < installed[index]) return null;
+  const asset = release.assets?.find((a) => a.name === 'Prism.zip');
+  if (!asset || !/^sha256:[a-f0-9]{64}$/.test(asset.digest) ||
+      !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > 300 * 1024 * 1024)
+    throw Error('The release has no verifiable Prism.zip. Try again later.');
+  return {
+    version,
+    url: 'https://github.com/' + repo + '/releases/download/' + tag + '/Prism.zip',
+    hash: asset.digest.slice(7),
+    size: asset.size,
+  };
+}
+
+async function checkLatest(current) {
+  const response = await fetch(latest, { headers, redirect: 'error', signal: AbortSignal.timeout(12000) });
+  if (response.status === 404) return null;
+  if (!response.ok) throw Error('GitHub update check failed (HTTP ' + response.status + ').');
+  return selectUpdate(current, await response.json());
+}
+
+async function download(update, file) {
+  const options = { headers, redirect: 'manual', signal: AbortSignal.timeout(300000) };
+  let response = await fetch(update.url, options);
+  if (response.status === 302) {
+    const url = new URL(response.headers.get('location'));
+    if (url.origin !== 'https://release-assets.githubusercontent.com')
+      throw Error('Unexpected GitHub download host.');
+    response = await fetch(url, options);
+  }
+  if (response.status !== 200) throw Error('GitHub download failed (HTTP ' + response.status + ').');
+  let size = 0;
+  const hash = createHash('sha256');
+  await pipeline(response.body, async function* (chunks) {
+    for await (const chunk of chunks) {
+      size += chunk.length;
+      if (size > update.size) throw Error('Update exceeds the release size.');
+      hash.update(chunk);
+      yield chunk;
+    }
+  }, createWriteStream(file, { flags: 'wx' }));
+  if (size !== update.size || hash.digest('hex') !== update.hash)
+    throw Error('Update verification failed. The installed files were left alone.');
+}
+
+async function install(update) {
+  // Stage on the same volume so replacements and rollbacks can use file moves.
+  const stage = await fs.mkdtemp(path.join(path.dirname(process.execPath), '.prism-update-'));
+  try {
+    await download(update, path.join(stage, 'Prism.zip'));
+    const script = await fs.readFile(path.join(__dirname, 'install-update.ps1'), 'utf8');
+    const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    // Only the bundled script becomes executable code. Pass all data separately.
+    const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      cwd: stage,
+      env: { ...process.env, PRISM_PID: String(process.pid), PRISM_VERSION: update.version },
+      windowsHide: true,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', () => reject(Error('Could not prepare the Windows update. Keep Prism in a writable folder.')));
+      child.stdout.setEncoding('utf8');
+      let output = '';
+      child.stdout.on('data', (data) => {
+        output += data;
+        if (output.includes('READY')) resolve();
+      });
+    });
+    child.stdout.destroy();
+    child.unref();
+  } catch (e) {
+    await fs.rm(stage, { recursive: true, force: true }).catch(() => {});
+    throw e;
+  }
+}
+
+module.exports = { selectUpdate, checkLatest, download, install };

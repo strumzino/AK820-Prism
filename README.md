@@ -15,22 +15,38 @@ The fonts, icon paths and license notices are already included.
 
 ## Build the portable Windows package
 
-Start from the directory containing this README. Use a clean build directory.
-The Windows package uses the official electron-v45.8.1-win32-x64.zip from
-https://github.com/electron/electron/releases/tag/v45.8.1. Its SHA-256 is
-79952d052efe63056a11e868b1261585222a2bad42591d92ee90e7c0e10d1178.
+On GitHub, select [Actions → Build Prism for Windows](https://github.com/strumzino/AK820-Prism/actions/workflows/build.yml)
+and click **Run workflow**. Choose the branch and leave **Publish** unchecked
+for a test build. Download **Prism.zip** from the run's Artifacts section,
+extract the whole folder and launch **Prism.exe**.
 
-1. Extract that release into a directory called win. Use a clean copy of src without node_modules.
-2. Run `npm install --ignore-scripts @electron/asar@4.3.4 resedit@3.1.1` at the root of this source tree.
-3. Run `node stamp.mjs` to set the name, Windows icon and version on a new unsigned Prism.exe.
-4. Run `npx asar pack src win/resources/app.asar`.
-5. Distribute the contents of win together with START HERE.txt and the notices. Exclude the original electron.exe and resources/default_app.asar. Keep the Electron and Chromium licenses. The source and tests are independent of the distribution zip.
+To ship an update, first set a higher `major.minor.patch` version in
+`src/package.json` on main. Run the workflow on main with **Publish** checked.
+This creates a public release tagged with that version and attaches the same
+tested ZIP. A build alone does not make an update available.
+
+For a local build, use Node 24 and PowerShell 7 in a clean checkout. Run
+`npm ci --ignore-scripts` at the repository root, then `pwsh -File ./build.ps1`.
+The script checks the official Windows x64 Electron download against a pinned
+SHA-256, applies the version and icon, and packages the app and notices in
+`Prism.zip`. Update the checksum in `build.ps1` when changing Electron.
+
+## App updates
+
+The packaged Windows app checks this repository's latest stable release once
+on startup. Settings also supports a manual check. After confirmation Prism
+downloads `Prism.zip`, checks GitHub's asset size and SHA-256 digest, and
+validates the executable's product and version. Windows PowerShell stages
+the files beside Prism.exe, waits for Prism to quit, replaces the app files
+and restarts it. It attempts to restore the previous files on a move or
+launch failure. The update requires a writable folder. The digest relies on
+GitHub and the release publisher. The executable is unsigned.
 
 ## Checks
 
 Python 3, Playwright, Pillow and a Chromium binary are used for the tests.
 Set CHROMIUM_PATH if Chromium is outside /usr/bin/chromium. From the source
-root run `python test.py` and `python resume_test.py`. Both serve local files
+root run `python test.py`, `python resume_test.py` and `python live_checks.py`. These serve local files
 through Playwright routing and inject fake.js into the test page. No physical
 keyboard is used. The emulator verifies the requested transfers, payloads,
 sizes, pacing order and rejection behaviour. It cannot establish what an

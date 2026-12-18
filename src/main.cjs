@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, session } 
 const path = require('node:path'),
   fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const updater = require('./update.cjs');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const ids = [0x8009, 0x800a, 0x880d, 0xfdfd, 0xfefe];
 const recognised = (d) => d.vendorId === 0xc45 && ids.includes(d.productId);
@@ -152,6 +153,31 @@ async function start() {
     const opts = { path: process.execPath, args: ['--tray'] };
     if (typeof value === 'boolean') app.setLoginItemSettings({ openAtLogin: value, ...opts });
     return app.getLoginItemSettings(opts).openAtLogin;
+  });
+  const updatesEnabled = windows && app.isPackaged && process.arch === 'x64';
+  let available = null,
+    installing = false;
+  ipcMain.handle('app-info', (e) => {
+    checkSender(e);
+    return { version: app.getVersion(), updatesEnabled };
+  });
+  ipcMain.handle('check-updates', async (e) => {
+    checkSender(e);
+    if (!updatesEnabled) return null;
+    available = await updater.checkLatest(app.getVersion());
+    return available?.version || null;
+  });
+  ipcMain.handle('install-update', async (e, version) => {
+    checkSender(e);
+    if (!updatesEnabled || !available || available.version !== version || installing)
+      throw Error('Check for updates again.');
+    installing = true;
+    try {
+      await updater.install(available);
+    } catch (error) {
+      installing = false;
+      throw error;
+    }
   });
   if (windows) {
     tray = new Tray(icon.resize({ width: 32, height: 32 }));
