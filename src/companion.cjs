@@ -95,7 +95,9 @@ class Companion {
       fs.writeFileSync(temp, binary, { flag: 'wx' });
       fs.renameSync(temp, exe);
     }
-    fs.writeFileSync(this.session, JSON.stringify({ title, device, state }));
+    const pending = this.session + '.' + title;
+    fs.writeFileSync(pending, JSON.stringify({ title, device, state }), { flag: 'wx' });
+    fs.renameSync(pending, this.session);
     const child = spawn(exe, [title, String(process.pid), this.simulate ? 'simulate' : 'live'], {
       detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
     });

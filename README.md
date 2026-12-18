@@ -27,12 +27,37 @@ To ship an update, first set a higher `major.minor.patch` version in
 This creates a public release tagged with that version and attaches the same
 tested ZIP. A build alone does not make an update available.
 
-For a local build, use Node 24 and PowerShell 7 in a clean checkout. Run
+For a local Windows build, use Node 24, PowerShell 7, Visual Studio C++ x64
+build tools and the Windows SDK in a clean checkout. Run
 `npm ci --ignore-scripts` at the repository root, then `pwsh -File ./build.ps1`.
-When cross-building, use `npm ci --ignore-scripts --os=win32 --cpu=x64`.
+For a Linux cross-build, install Zig 0.13 and a native C++17 compiler, then
+use `npm ci --ignore-scripts --os=win32 --cpu=x64` before running the script.
 The script checks the official Windows x64 Electron download against a pinned
 SHA-256, applies the version and icon, and packages the app and notices in
 `Prism.zip`. Update the checksum in `build.ps1` when changing Electron.
+
+## Lightweight tray on Windows
+
+For USB FF13 keyboards (0C45:8009 and 0C45:800A), closing or minimising
+while Flow, Pulse, Orbit, Ripple or Sparkle is playing starts a per-user
+tray process. The editor finishes its current frame, releases the USB
+interface and exits after the helper confirms a frame. Opening Prism again
+stops the helper and restores the running effect without an onboard save.
+Right-click the tray icon and choose **Quit Prism** to end the stream.
+The effect still needs a running host. No firmware change, elevation or
+Windows service registration is involved.
+
+The portable build embeds `PrismLighting.exe` in the app archive. On demand,
+Prism copies it into the user's Prism data folder and passes the lighting
+settings through a pipe. The helper only sends volatile FF13 frames. It has
+no microphone or network access. It sleeps between frames and waits for
+device changes on disconnect when resume is enabled. When minimised without
+a stream, the idle helper only handles tray events.
+
+Audio and other transports keep the existing Electron streaming path when
+minimised. The editor also stays resident when needed for a pending device
+operation, unsaved artwork or reconnect. Turn off **Lightweight tray** in
+Settings to keep the editor loaded and quit on close.
 
 ## App updates
 
@@ -62,6 +87,12 @@ measures frame commits across minimize and restore, and checks idle traffic.
 Run `node --test update_test.cjs`
 for release selection and download verification. The Windows workflow also
 runs `node windows_update_test.cjs` against a temporary copy of the build.
+The build compares 240 native frames with Prism's JavaScript renderer and
+checks FF13 packet ordering, retries and failure handling. To run these checks
+on Linux, use `c++ -std=c++17 service/engine_test.cpp -o /tmp/prism-test` and
+`node service_test.cjs /tmp/prism-test`. On Windows, `build.ps1 -TestTray` also
+runs `windows_service_test.cjs` to exercise close, process exit, restore and
+minimise with simulated USB, and logs the helper's memory and CPU use.
 
 ## Design
 

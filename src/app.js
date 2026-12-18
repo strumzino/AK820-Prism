@@ -922,6 +922,7 @@ function now() {
   return clock;
 }
 let windowVisible = !window.prism?.onVisibility,
+  backgroundRetry,
   previewRequest,
   artworkRequested = false;
 function previewVisible() {
@@ -968,6 +969,7 @@ function visibilityChanged() {
 document.addEventListener('visibilitychange', visibilityChanged);
 window.prism?.onVisibility?.((visible) => {
   windowVisible = visible;
+  if (visible) clearTimeout(backgroundRetry);
   visibilityChanged();
 });
 function warn(e) {
@@ -1031,7 +1033,7 @@ async function connect(auto = false, trayState = null) {
       return;
     }
     const candidate = new Board(list);
-    const resumeAllowed = auto && (await window.prism.detectedDevice(candidate.pid));
+    const resumeAllowed = auto && (await window.prism.detectedDevice(candidate.pid, !!trayState?.active));
     try {
       await candidate.open();
     } catch (e) {
@@ -1819,7 +1821,10 @@ function scheduleDetection(device) {
   if (!window.prism?.detectedDevice || !supportedDevice(device)) return;
   // A single keyboard can expose several interfaces a short time apart.
   clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(() => connect(true), 900);
+  reconnectTimer = setTimeout(async () => {
+    await connect(true);
+    if (!windowVisible && canTransfer()) toBackground().catch(warn);
+  }, 900);
 }
 navigator.hid?.addEventListener('disconnect', async (e) => {
   if (board && (e.device === board.control || e.device === board.screen)) {
@@ -1840,7 +1845,15 @@ navigator.hid?.addEventListener('connect', (e) => {
 // has confirmed the first frame. Never interrupt a write or a microphone.
 async function toBackground() {
   await startupReady;
-  if (windowVisible || !lightweight() || busy || dialog.open || artBusy || (art && !artStored) ||
+  clearTimeout(backgroundRetry);
+  if (windowVisible || !lightweight()) return;
+  // Minimise may arrive during the initial onboard save or artwork decode.
+  // Let it finish before attempting to release the editor.
+  if (busy || artBusy) {
+    backgroundRetry = setTimeout(() => toBackground().catch(warn), 500);
+    return;
+  }
+  if (dialog.open || (art && !artStored) ||
       recording || (live && !canTransfer()) || (!live && loadJSON('resume')) || !storeLocal(false)) return;
   await exclusive(async () => {
     const b = board, streaming = !!live;

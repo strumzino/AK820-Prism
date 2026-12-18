@@ -29,12 +29,26 @@ async function editor() {
         s.effect = 'Ripple'; s.speed = 74; s.dir = 1; s.palette = ['#114422', '#3377aa'];
         action('start');
       `);
+      // Refuse a stale device identity after the renderer releases its handle.
+      // The existing editor must reopen it and resume without a saved write.
+      await run('board.pid = 0x800a');
+      win.minimize();
+      for (let i = 0; i < 100; ++i) {
+        if (await run('$("message").textContent.includes("Cannot transfer") && !busy && live && board.liveCount > 1')) break;
+        await wait(50);
+      }
+      assert(await run('!busy && live && board.control.opened && board.liveCount > 1 && $("message").textContent.includes("Cannot transfer")'));
+      await run('board.pid = 0x8009');
+      win.show();
+      win.restore();
+      console.log('PASS failed transfer keeps editor streaming');
     } else {
       const info = await run('appInfo.trayState');
       const fps = 1000 * info.frames / (Date.now() - info.timestamp);
       console.log('After Electron exit:', info.frames, 'simulated frames,', fps.toFixed(1), 'fps including restart');
       assert(info.active && info.frames >= 45, 'Helper stopped when the editor exited');
       assert(await run("live && clock > 2 && !loadJSON('resume') && s.effect === 'Ripple' && s.speed === 74 && s.palette[1] === '#3377aa'"));
+      await run('action("pause")');
     }
     await wait(350);
     assert(await run('canTransfer() && board.liveCount > 0'));
@@ -81,7 +95,7 @@ async function verify() {
     launch('reopen');
     await wait(1700);
     const back = companion.takeBack();
-    assert(back?.state.active && back.state.frames >= 20);
+    assert(back?.state.active && !back.state.playing && back.state.frames >= 20);
     assert.equal(companion.takeBack(), null);
     launch('idle');
     measure('Idle:');

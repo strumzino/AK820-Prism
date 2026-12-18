@@ -127,15 +127,15 @@ async function start() {
     else detected.set(pid, { pid, serial });
     return true;
   });
-  ipcMain.handle('detected-device', (e, pid) => {
+  ipcMain.handle('detected-device', (e, pid, fromTray) => {
     checkSender(e);
     if (!pid) return detected.clear();
     if (detected.get(pid) === null) throw Error('Multiple devices detected. Click Connect to choose one.');
     lastChoice = simulate ? { pid, serial: '' } : detected.get(pid);
-    if (returned?.state.active) {
-      const expected = returned.device;
+    if (fromTray) {
+      const expected = returned?.state.active && returned.device;
       returned = null;
-      return !!lastChoice && expected.pid === pid && expected.serial === lastChoice.serial;
+      return !!lastChoice && expected?.pid === pid && expected.serial === lastChoice.serial;
     }
     return !!lastChoice && authorised?.pid === pid &&
       (!authorised.serial || lastChoice.serial === authorised.serial);
@@ -196,15 +196,18 @@ async function start() {
   const updatesEnabled = windows && app.isPackaged && process.arch === 'x64';
   let available = null,
     installing = false;
-  ipcMain.handle('app-info', (e) => {
-    checkSender(e);
+  function claimTray() {
     try {
-      returned = companion?.takeBack();
+      return companion?.takeBack();
     } catch (error) {
+      // If we cannot verify the old writer stopped, do not start a second one.
       dialog.showErrorBox('Prism lighting', error.message);
       app.exit(1);
-      return;
     }
+  }
+  ipcMain.handle('app-info', (e) => {
+    checkSender(e);
+    returned = claimTray();
     return { version: app.getVersion(), updatesEnabled, background: !!companion, trayState: returned?.state };
   });
   ipcMain.on('keep-live', (e, enabled) => {
@@ -222,7 +225,7 @@ async function start() {
         authorised.serial === device.serial;
       await companion.launch(state, device, reconnect);
       if (win.isVisible() || installing || quitting) {
-        companion.takeBack();
+        claimTray();
         throw Error('Prism is staying open.');
       }
       ses.flushStorageData();

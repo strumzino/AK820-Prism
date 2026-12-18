@@ -28,11 +28,11 @@ Per-key      Pick a brush and drag over keys. Save to keyboard writes the entire
              static colour map. Unpainted keys are dark.
 Live effects Choose Flow, click a colour dot, then click the colour square or
              type a hex value. Add, remove and reorder 2 to 8 colours. Use
-             Start live. Minimise Prism to the tray to keep the animation going.
+             Start live. Minimise Prism to keep the animation going.
              By default, Start live first replaces your saved lighting with
              the built-in effect shown beside the checkbox. Untick it to keep
-             the previous setting. After Prism quits or is ended in Task Manager,
-             the keyboard should return to the saved effect on its own.
+             the previous setting. Once streaming stops, the keyboard should
+             return to its saved effect on its own.
 
 The keyboard runs its own animation with five speed and brightness levels.
 It uses its rainbow for a multicolour palette, or one colour if all stops match.
@@ -47,9 +47,24 @@ Stop live or saving onboard lighting disables live resume. Audio uses the defaul
 microphone while active and always requires a manual start. Turn off sign-in
 startup before moving or deleting the app folder.
 
-Minimising stops the local previews. Built-in and Per-key lighting need no
-background stream after saving. Active Live effects still use the PC while
-minimised. Choose Stop live or Save frame if you want to end the stream.
+LIGHTWEIGHT TRAY
+
+Check Settings > Connection. If it says USB and FF13, you can close the window
+or minimise while running Flow, Pulse, Orbit, Ripple or Sparkle. The editor
+exits once PrismLighting.exe confirms the first frame. This small tray app
+keeps your exact animation running. It still uses some CPU to send frames.
+Click its icon or launch Prism.exe to return to the editor.
+
+Right-click the tray icon and choose Quit Prism to stop everything. Ending
+PrismLighting.exe, signing out or turning off the PC also ends the custom
+animation. Save frame stores one still image. Built-in and Per-key lighting
+need no background process after saving.
+
+For Audio, other USB interfaces or a receiver, minimise to keep streaming.
+Closing the window in those cases quits Prism. You can also turn off
+Lightweight tray under Settings to keep the editor in memory when minimised.
+Prism can stay in memory during a transfer, while a dialog is open or if
+the tray app cannot connect to the keyboard.
 
 The common FDFD receiver supports built-in lighting and per-key writes. It does
 not expose the live RGB stream used here. An FEFE receiver must report a
