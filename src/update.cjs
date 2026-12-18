@@ -74,11 +74,16 @@ async function install(update) {
       env: { ...process.env, PRISM_PID: String(process.pid), PRISM_VERSION: update.version },
       windowsHide: true,
       detached: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     await new Promise((resolve, reject) => {
       child.once('error', reject);
-      child.once('exit', () => reject(Error('Could not prepare the Windows update. Keep Prism in a writable folder.')));
+      let detail = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (data) => { detail = (detail + data).slice(0, 1024); });
+      child.once('close', (code) => {
+        reject(Error('Could not prepare the Windows update (' + code + '). ' + detail.trim()));
+      });
       child.stdout.setEncoding('utf8');
       let output = '';
       child.stdout.on('data', (data) => {
@@ -87,6 +92,7 @@ async function install(update) {
       });
     });
     child.stdout.destroy();
+    child.stderr.destroy();
     child.unref();
   } catch (e) {
     await fs.rm(stage, { recursive: true, force: true }).catch(() => {});

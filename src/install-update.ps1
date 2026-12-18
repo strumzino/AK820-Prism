@@ -12,10 +12,10 @@ $backup = Join-Path $stage 'backup'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $stage 'Prism.zip'), $new)
 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $new 'Prism.exe'))
-$version = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart)"
+$version = '{0}.{1}.{2}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart
 if ($version -ne $env:PRISM_VERSION -or $info.ProductName -ne 'Prism AK820' -or
     !(Test-Path -LiteralPath (Join-Path $new 'resources/app.asar') -PathType Leaf)) {
-    throw 'The package does not match the release.'
+    throw ('Expected Prism {0}, received {1} {2}.' -f $env:PRISM_VERSION, $info.ProductName, $version)
 }
 $files = Get-ChildItem -LiteralPath $new -File -Recurse | ForEach-Object {
     $_.FullName.Substring($new.Length + 1)
@@ -30,7 +30,7 @@ foreach ($dir in 'resources', 'locales') {
 # Never replace the entire portable folder. It may contain unrelated user files.
 foreach ($name in $files) {
     if ($name -notmatch '^(Prism\.exe|[\w.-]+\.(dll|bin|pak)|icudtl\.dat|vk_swiftshader_icd\.json|LICENSE|LICENSES\.chromium\.html|version|START HERE\.txt|THIRD-PARTY\.txt|locales[\\/][\w-]+\.pak|resources[\\/]app\.asar)$') {
-        throw 'Unexpected package path.'
+        throw ('Unexpected package path: ' + $name)
     }
 }
 [Console]::WriteLine('READY')
@@ -60,7 +60,7 @@ try {
         foreach ($name in $saved) { [IO.File]::Move((Join-Path $backup $name), (Join-Path $root $name)) }
         Start-Process -FilePath $exe -WorkingDirectory $root
     } catch {
-        [void][Windows.Forms.MessageBox]::Show("Update failed. Recovery files are in $stage", 'Prism')
+        [void][Windows.Forms.MessageBox]::Show(('Update failed. Recovery files are in ' + $stage), 'Prism')
         exit 1
     }
     [void][Windows.Forms.MessageBox]::Show('Update failed. Prism restored the previous version.', 'Prism')
