@@ -1,5 +1,5 @@
 # Run from a clean checkout with PowerShell 7 and the root build dependencies.
-param([string]$ElectronZip)
+param([string]$ElectronZip, [switch]$TestTray)
 $ErrorActionPreference = 'Stop'
 $package = Get-Content -LiteralPath src/package.json -Raw | ConvertFrom-Json
 $electron = $package.devDependencies.electron
@@ -17,6 +17,11 @@ if ((Get-FileHash -LiteralPath $ElectronZip -Algorithm SHA256).Hash -ne $expecte
 }
 $win = Join-Path $PWD 'win'
 [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ElectronZip).Path, $win)
+if ($TestTray) {
+    # Use the unmodified Electron runtime with the simulated HID device.
+    & ./win/electron.exe ./tray_test.cjs | Out-Host
+    if ($LASTEXITCODE) { throw 'Electron tray test failed.' }
+}
 node stamp.mjs
 if ($LASTEXITCODE) { throw 'Could not stamp Prism.exe.' }
 node node_modules/@electron/asar/bin/asar.mjs pack src win/resources/app.asar

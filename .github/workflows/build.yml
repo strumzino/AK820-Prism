@@ -30,7 +30,7 @@ jobs:
         id: package
         shell: pwsh
         run: |
-          ./build.ps1
+          ./build.ps1 -TestTray
           $version = (Get-Content src/package.json -Raw | ConvertFrom-Json).version
           "version=$version" >> $env:GITHUB_OUTPUT
       - name: Test the packaged update and restart

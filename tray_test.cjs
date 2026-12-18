@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
     throw Error(condition);
   }
   await new Promise((resolve) => wc.once('did-finish-load', resolve));
-  await until('previewVisible() && !artBusy');
+  await until('previewVisible() && !artBusy && !busy');
   await run(fs.readFileSync(path.join(__dirname, 'fake.js'), 'utf8'));
   await run(`
     let draws = 0, artDraws = 0;
@@ -31,6 +31,28 @@ app.whenReady().then(async () => {
   `);
   await until('draws > 1');
   await run('action("connect")');
+  // Record actual frame commits inside the renderer. No executeJavaScript
+  // calls during a sample, which might themselves wake a background page.
+  await run(`
+    const commits = [];
+    const send = board.control.sendFeatureReport.bind(board.control);
+    board.control.sendFeatureReport = async (id, data) => {
+      await send(id, data);
+      if (data[0] === 4 && data[1] === 2) commits.push(performance.now());
+    };
+    void 0;
+  `);
+  async function sample(label, duration) {
+    await run('commits.length = 0');
+    await wait(duration);
+    const times = await run('commits.slice()');
+    const gaps = times.slice(1).map((time, i) => time - times[i]).sort((a, b) => a - b);
+    const fps = (1000 * times.length) / duration;
+    const p95 = gaps[Math.floor(gaps.length * 0.95)];
+    console.log(label, times.length, 'frames,', fps.toFixed(1), 'fps, p95 gap', Math.round(p95), 'ms');
+    assert(times.length > 2, label + ' stopped');
+    return { fps, p95 };
+  }
   win.minimize();
   await until('!previewVisible() && !previewRequest');
   assert(wc.getBackgroundThrottling());
@@ -52,6 +74,22 @@ app.whenReady().then(async () => {
   win.restore();
   win.show();
   await until('previewVisible() && previewRequest && draws > ' + (idle[0] + 2));
+  await run('action("start")');
+  await sample('Visible', 3000);
+  const speed = await run('s.speed');
+  win.minimize();
+  await until('!previewVisible() && !previewRequest');
+  const hidden = await run('[draws, artDraws]');
+  await sample('Minimized', 15000);
+  assert.deepEqual(await run('[draws, artDraws]'), hidden);
+  assert(!wc.getBackgroundThrottling());
+  win.show();
+  win.restore();
+  await until('previewVisible() && previewRequest');
+  await sample('Restored', 3000);
+  assert.equal(await run('s.speed'), speed);
+  await run('action("stop")');
+  assert(wc.getBackgroundThrottling());
   await run('action("pause")');
   assert(await run('!previewRequest'));
   await run('action("mode:builtin")');
