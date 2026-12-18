@@ -62,7 +62,7 @@ async function start() {
   Menu.setApplicationMenu(null);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  const local = (wc) => wc === win?.webContents && wc.getURL() === page;
+  const local = (wc) => wc && wc === win?.webContents && wc.getURL() === page;
   const checkSender = (e) => {
     if (!local(e.sender) || e.senderFrame !== win.webContents.mainFrame) throw Error('Unexpected window');
   };
@@ -76,8 +76,6 @@ async function start() {
     win.webContents.send('window-visible', win.isVisible() && !win.isMinimized());
   win.webContents.on('did-finish-load', sendVisibility);
   for (const event of ['show', 'hide', 'minimize', 'restore']) win.on(event, sendVisibility);
-  const matches = (d, r) =>
-    r && recognised(d) && d.productId === r.pid && (!r.serial || d.serialNumber === r.serial);
   ses.setPermissionCheckHandler((wc, permission, origin, details) => {
     if (wc ? !local(wc) : !origin?.startsWith('file:')) return false;
     return permission === 'hid' || permission === 'media';
@@ -95,12 +93,26 @@ async function start() {
     });
     reply(r.response === 1);
   });
-  ses.setDevicePermissionHandler(
-    ({ deviceType, device, origin }) =>
-      deviceType === 'hid' &&
-      origin?.startsWith('file:') &&
-      !!(matches(device, authorised) || matches(device, lastChoice)),
-  );
+  // getDevices() and hotplug events need permission even before the chooser
+  // has run. Keep serials in the main process and check them before live resume.
+  const detected = new Map();
+  ses.setDevicePermissionHandler(({ deviceType, device, origin }) => {
+    if (deviceType !== 'hid' || !origin?.startsWith('file:') || !local(win?.webContents) ||
+        !recognised(device)) return false;
+    const pid = device.productId;
+    const serial = device.serialNumber || '';
+    if (detected.has(pid) && detected.get(pid)?.serial !== serial) detected.set(pid, null);
+    else detected.set(pid, { pid, serial });
+    return true;
+  });
+  ipcMain.handle('detected-device', (e, pid) => {
+    checkSender(e);
+    if (!pid) return detected.clear();
+    if (detected.get(pid) === null) throw Error('Multiple devices detected. Click Connect to choose one.');
+    lastChoice = detected.get(pid);
+    return !!lastChoice && authorised?.pid === pid &&
+      (!authorised.serial || lastChoice.serial === authorised.serial);
+  });
   ses.on('select-hid-device', async (e, details, callback) => {
     e.preventDefault();
     if (choosing || details.frame !== win.webContents.mainFrame) return callback();

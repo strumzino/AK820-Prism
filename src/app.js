@@ -985,13 +985,15 @@ function active() {
   }
   return true;
 }
+const supportedDevice = (d) => d.vendorId === 0xc45 && deviceIDs.includes(d.productId);
 async function connect(auto = false) {
   if (busy || board) return;
+  clearTimeout(reconnectTimer);
   await exclusive(async () => {
     need(navigator.hid, 'HID is unavailable. Open the Windows version of Prism.');
-    const id = loadJSON('resume')?.pid;
+    if (auto) await window.prism.detectedDevice(0);
     const list = auto
-      ? (await navigator.hid.getDevices()).filter((d) => d.productId === id && d.vendorId === 0xc45)
+      ? (await navigator.hid.getDevices()).filter(supportedDevice)
       : await navigator.hid.requestDevice({
           filters: deviceIDs.map((productId) => ({ vendorId: 0xc45, productId })),
         });
@@ -1000,7 +1002,12 @@ async function connect(auto = false) {
         notify('No keyboard selected. Check USB or 2.4 GHz mode and close the official software.', true);
       return;
     }
+    if (auto && new Set(list.map((d) => d.productId)).size > 1) {
+      notify('Multiple devices detected. Click Connect to choose your keyboard or receiver.');
+      return;
+    }
     const candidate = new Board(list);
+    const resumeAllowed = auto && (await window.prism.detectedDevice(candidate.pid));
     try {
       await candidate.open();
     } catch (e) {
@@ -1009,16 +1016,17 @@ async function connect(auto = false) {
     }
     board = candidate;
     if (art && frames.length !== Math.min(board.limit, art.count)) await loadArt(art.file);
-    if (auto) {
+    if (resumeAllowed) {
       const saved = loadJSON('resume');
-      if (saved && board.desc === saved.desc && board.supportsLive && saved.data.effect !== 'Audio') {
+      if (saved?.pid === board.pid && board.desc === saved.desc &&
+          board.supportsLive && saved.data.effect !== 'Audio') {
         validProfile({ name: 'Live', data: saved.data });
         s = { ...s, ...getLight(saved.data) };
         stop = 0;
         clock = 0;
         await startLive();
       }
-    } else notify('Connected via ' + board.title + '. Your display has been left alone.');
+    } else if (!auto) notify('Connected via ' + board.title + '. Your display has been left alone.');
   });
 }
 function getLight(a) {
@@ -1132,7 +1140,7 @@ function change() {
 function help() {
   return popup(
     'Connecting your AK820 Pro',
-    '<p>Close AJAZZ software, including its tray icon. Switch the keyboard to USB for the widest support. Use a data cable and click Connect.</p><p>For 2.4 GHz, insert the receiver, choose 2.4G on the keyboard and press a key to wake it. In the picker, choose the receiver. Bluetooth does not expose the configuration channel.</p><p>Built-in and per-key lighting are saved on the keyboard. For a moving custom palette, start a live effect. Most receivers require a cable for this. Save frame stores a still version.</p><p>Prism sends no startup clock sync or display upload. A display change needs your confirmation in Display.</p>',
+    '<p>Close AJAZZ software, including its tray icon. Switch the keyboard to USB for the widest support. Use a data cable and check the USB badge. If automatic detection fails, click Connect.</p><p>For 2.4 GHz, insert the receiver, choose 2.4G on the keyboard and press a key to wake it. Look for the 2.4 GHz badge or choose the receiver with Connect. Bluetooth does not expose the configuration channel.</p><p>Built-in and per-key lighting are saved on the keyboard. For a moving custom palette, start a live effect. Most receivers require a cable for this. Save frame stores a still version.</p><p>Prism sends no startup clock sync or display upload. A display change needs your confirmation in Display.</p>',
     'Got it',
     '',
   );
@@ -1243,6 +1251,7 @@ async function action(id) {
       return;
     case 'connect':
       if (!board) return connect();
+      clearTimeout(reconnectTimer);
       return exclusive(async () => {
         const d = board;
         await stopLive();
@@ -1731,6 +1740,13 @@ window.onbeforeunload = (e) => {
     e.returnValue = false;
   }
 };
+let reconnectTimer;
+function scheduleDetection(device) {
+  if (!window.prism?.detectedDevice || !supportedDevice(device)) return;
+  // A single keyboard can expose several interfaces a short time apart.
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => connect(true), 900);
+}
 navigator.hid?.addEventListener('disconnect', async (e) => {
   if (board && (e.device === board.control || e.device === board.screen)) {
     const d = board;
@@ -1740,14 +1756,11 @@ navigator.hid?.addEventListener('disconnect', async (e) => {
     render();
     notify('Keyboard disconnected. Reconnect before applying changes.', true);
   }
+  if (!board) scheduleDetection(e.device);
 });
 $('keys').addEventListener('pointercancel', () => (painting = false));
-let reconnectTimer;
-navigator.hid?.addEventListener('connect', () => {
-  if (!board && loadJSON('resume')) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(() => connect(true), 900);
-  }
+navigator.hid?.addEventListener('connect', (e) => {
+  if (!board) scheduleDetection(e.device);
 });
 render();
 (async () => {
@@ -1757,5 +1770,5 @@ render();
     autostart = await window.prism.startup();
     if (tab === 'Settings') render();
   }
-  if (loadJSON('resume') && window.prism) await connect(true);
+  if (navigator.hid && window.prism?.detectedDevice) await connect(true);
 })().catch(warn);

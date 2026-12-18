@@ -46,13 +46,17 @@ GitHub and the release publisher. The executable is unsigned.
 
 Python 3, Playwright, Pillow and a Chromium binary are used for the tests.
 Set CHROMIUM_PATH if Chromium is outside /usr/bin/chromium. From the source
-root run `python test.py`, `python resume_test.py` and `python live_checks.py`. These serve local files
+root run `python test.py`, `python resume_test.py`, `python live_checks.py` and
+`python detection_test.py`. These serve local files
 through Playwright routing and inject fake.js into the test page. No physical
 keyboard is used. The emulator verifies the requested transfers, payloads,
 sizes, pacing order and rejection behaviour. It cannot establish what an
-actual keyboard will save or display. A headless Linux Electron launch also
-verified that the window loads with the sandboxed preload, desktop bridge
-and WebHID API. No Windows runtime or hardware was available for testing.
+actual keyboard will save or display.
+
+Run `electron tray_test.cjs` with Electron 45.8.1 to exercise the native
+window lifecycle against the simulator. Run `node --test update_test.cjs`
+for release selection and download verification. The Windows workflow also
+runs `node windows_update_test.cjs` against a temporary copy of the build.
 
 ## Design
 
@@ -60,7 +64,8 @@ and WebHID API. No Windows runtime or hardware was available for testing.
 - hid.js selects a transport using both ID and descriptors. It has separate lighting, keymap, system, clock and screen operations. The FF13 legacy path uses 64-byte feature reports. The AA protocol uses acknowledged output reports. Legacy FDFD uses checksummed 32-byte reports. PID 8009 or 800A can occur in either USB family. A matching 880D web layout is also allowed. Some protocol variants and ISO keys remain outside the supported layout.
 - art.js stores the last imported original in IndexedDB and uses WebCodecs and Canvas for frame decoding, resizing and RGB565 conversion. No startup display or clock operations are scheduled. Legacy screen writes target slot 1 on the 4096-byte data endpoint only. A 4104-byte endpoint uses AA 50 framing with 55 41 acknowledgements.
 - app.js owns the draft, profiles, input handling and exclusive device actions. Its live loop waits for one frame before starting the next. It never streams through persistent per-key writes.
-- main.cjs and preload.cjs implement the desktop window, filtered HID chooser, optional audio input, tray, explicit startup settings and opt-in device resume. The renderer has no Node integration. The build contains no firmware updater.
+- main.cjs and preload.cjs implement the desktop window, filtered HID access, optional audio input, tray, startup settings and opt-in live resume. The renderer has no Node integration. The build contains no firmware updater.
+- Prism detects one supported USB keyboard or 2.4 GHz receiver at startup and on device changes. It checks report layouts before opening interfaces. Receivers can require a wake and battery query. AA boards require an identity read. Detection never saves settings. Only previously authorised live effects can resume automatically.
 
 ## Protocol references
 

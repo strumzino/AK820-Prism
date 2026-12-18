@@ -1,4 +1,4 @@
-PRISM 1.0   /   AJAZZ AK820 PRO   /   WINDOWS 10 OR 11 x64
+PRISM   /   AJAZZ AK820 PRO   /   WINDOWS 10 OR 11 x64
 
 Prism is independent, unsigned software. It targets stock firmware and the
 81-key ANSI keyboard with a square colour screen. It has been exercised with
@@ -12,8 +12,10 @@ GET STARTED
 2. Exit the official AJAZZ program, including its tray icon. If it keeps opening
    with Windows, its clock sync can still change your screen.
 3. Set the switch to USB and plug in a USB data cable. Or use 2.4G, insert the
-   receiver and press a key to wake the keyboard. Click Connect and choose only
-   your AK820 Pro or its own receiver. Bluetooth cannot configure this board.
+   receiver and press a key to wake the keyboard. Prism detects a single device
+   at startup or when plugged in. Check the USB or 2.4 GHz badge. If several
+   devices are present, click Connect and choose your AK820 Pro or its receiver.
+   Bluetooth cannot configure this board.
 4. For a first test, leave Display alone. Select Lighting > Built-in > Flowing,
    choose your colour with Rainbow unchecked, then Save to keyboard. Check the
    result on the keyboard before quitting and reopening Prism.
@@ -38,12 +40,25 @@ Stop live or saving onboard lighting disables live resume. Audio uses the defaul
 microphone while active and always requires a manual start. Turn off sign-in
 startup before moving or deleting the app folder.
 
+Minimising stops the local previews. Built-in and Per-key lighting need no
+background stream after saving. Active Live effects still use the PC while
+minimised. Choose Stop live or Save frame if you want to end the stream.
+
 The common FDFD receiver supports built-in lighting and per-key writes. It does
 not expose the live RGB stream used here. An FEFE receiver must report a
 supported keyboard ID. Live effects on FEFE require its 64-byte interface and
 lighting version 1, and are experimental. Use USB if the option is unavailable.
 Settings can behave differently between connection modes and firmware revisions.
 A receiver reporting that data was sent does not prove the keyboard applied it.
+
+UPDATING PRISM
+
+Prism checks GitHub for a new app version once at startup. You can also check
+in Settings. Stop live lighting before updating. Confirm Update and restart
+to download and verify the latest stable Prism.zip. Keep the app in a folder
+you can write to. Profiles and artwork are separate from the program files.
+If an update fails, quit Prism and extract a fresh copy into an empty folder.
+This updates the Windows app only. Prism never updates keyboard firmware.
 
 PROTECTING THE SCREEN
 

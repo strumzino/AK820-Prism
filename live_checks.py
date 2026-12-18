@@ -17,7 +17,7 @@ with sync_playwright() as w:
  try:
   E("delete s.vibrance;storeLocal();")
   p.reload();wait('s.vibrance===100')
-  click('connect')
+  wait('!!board && !busy')
   E("""() => {
     const d=board.control;
     window.busyHeaders=1; window.busyCommits=1; window.richLog=[];
@@ -54,7 +54,7 @@ with sync_playwright() as w:
   click('start');wait('!live && $("message").textContent.includes("commit / 04 02 00 FF")')
   assert E('richLog.length===70 && board.liveCount===0')
   print('PASS permanent commit failure is visible and bounded',flush=True)
-  p.reload();click('connect')
+  p.reload();wait('!!board && !busy')
   E('s.palette=["#8040FF","#8040FF"];s.light=100;render()')
   assert E("ledFrame(colours(s,0),100)[1].join()==='56,12,255'&&ledFrame(colours(s,0),0)[1].join()==='128,64,255'")
   click('start');wait('board.liveCount>1');click('stop')

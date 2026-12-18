@@ -6,7 +6,8 @@ with sync_playwright() as w:
   p.locator('[data-do="'+a+'"]').first.click()
   p.wait_for_timeout(130)
  try:
-  click('connect');click('start');click('tab:Settings')
+  assert p.evaluate('!!board && writes.length===0')
+  click('start');click('tab:Settings')
   p.locator('#resume').check()
   assert p.evaluate('!!loadJSON("resume").pid')
   p.reload();p.wait_for_timeout(800)
@@ -16,7 +17,7 @@ with sync_playwright() as w:
   click('mode:builtin');p.select_option('#builtin','16');click('applyLight');p.wait_for_timeout(1650)
   assert p.evaluate('!localStorage.getItem("resume")&&!live')
   p.reload();p.wait_for_timeout(600)
-  assert p.evaluate('!live&&!board&&writes.length===0&&s.mode==="builtin"')
+  assert p.evaluate('!live&&!!board&&writes.length===0&&s.mode==="builtin"')
   print('PASS built-in overrides previous live resume and restarts without sending settings')
   click('mode:live');p.select_option('#preset','Ocean');click('dir:1');click('effect:2')
   assert p.evaluate('s.palette.length===2&&s.effect==="Orbit"')
