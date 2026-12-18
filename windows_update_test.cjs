@@ -10,11 +10,13 @@ const { version } = require('./src/package.json');
 
 async function test() {
   if (process.argv.includes('--apply')) {
+    console.log('Testing update using', process.execPath, 'PID', process.pid);
     const { install } = require('./src/update.cjs');
     const hash = createHash('sha256');
     for await (const chunk of fs.createReadStream('Prism.zip')) hash.update(chunk);
     global.fetch = async () => new Response(Readable.toWeb(fs.createReadStream('Prism.zip')));
     await install({ version, hash: hash.digest('hex'), size: fs.statSync('Prism.zip').size });
+    console.log('Update validated. Exiting to allow replacement.');
     return;
   }
   assert.equal(process.platform, 'win32');

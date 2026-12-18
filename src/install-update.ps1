@@ -33,7 +33,7 @@ foreach ($name in $files) {
         throw ('Unexpected package path: ' + $name)
     }
 }
-[Console]::WriteLine('READY')
+Write-Output 'READY'
 if (!$parent.WaitForExit(60000)) { exit 1 }
 Set-Location -LiteralPath $root
 [Environment]::CurrentDirectory = $root
