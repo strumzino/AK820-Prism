@@ -66,10 +66,13 @@ async function install(update) {
   const stage = await fs.mkdtemp(path.join(path.dirname(process.execPath), '.prism-update-'));
   try {
     await download(update, path.join(stage, 'Prism.zip'));
-    const script = await fs.readFile(path.join(__dirname, 'install-update.ps1'), 'utf8');
+    // Pass the intact helper as a file. Windows PowerShell can flatten
+    // multiline -Command arguments, turning a leading comment into a no-op.
+    const script = path.join(stage, 'install-update.ps1');
+    await fs.copyFile(path.join(__dirname, 'install-update.ps1'), script);
     const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     // Only the bundled script becomes executable code. Pass all data separately.
-    const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+    const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-File', script], {
       cwd: stage,
       env: { ...process.env, PRISM_PID: String(process.pid), PRISM_VERSION: update.version },
       windowsHide: true,
@@ -82,13 +85,13 @@ async function install(update) {
       child.stderr.setEncoding('utf8');
       child.stderr.on('data', (data) => { detail = (detail + data).slice(0, 1024); });
       child.once('close', (code) => {
-        reject(Error('Could not prepare the Windows update (' + code + '). ' + detail.trim()));
+        reject(Error('Could not prepare the Windows update (' + code + '). ' + (detail || output).trim()));
       });
       child.stdout.setEncoding('utf8');
       let output = '';
       child.stdout.on('data', (data) => {
-        output += data;
-        if (output.includes('READY')) resolve();
+        output = (output + data).slice(-1024);
+        if (output.trim() === 'READY') resolve();
       });
     });
     child.stdout.destroy();
